@@ -199,6 +199,16 @@ sim_requant:
 		-o $(BUILD_DIR)/Vtb_requant
 	$(BUILD_DIR)/Vtb_requant
 
+.PHONY: sim_activation
+sim_activation:
+	@echo "Simulating activation LUT..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_activation_lut \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/postproc/activation_lut.sv \
+		$(TB_DIR)/unit/tb_activation_lut.sv \
+		-o $(BUILD_DIR)/Vtb_activation_lut
+	$(BUILD_DIR)/Vtb_activation_lut
+
 #------------------------------------------------------------------------------
 # Utility targets
 #------------------------------------------------------------------------------
@@ -230,6 +240,7 @@ help:
 	@echo "  make sim_softmax - Simulate online softmax"
 	@echo "  make sim_rmsnorm - Simulate RMSNorm"
 	@echo "  make sim_requant - Simulate requantization"
+	@echo "  make sim_activation - Simulate activation LUT"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
 	@echo "  make filelist    - List all RTL files"
