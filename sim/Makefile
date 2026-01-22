@@ -189,6 +189,16 @@ sim_rmsnorm:
 		-o $(BUILD_DIR)/Vtb_rmsnorm
 	$(BUILD_DIR)/Vtb_rmsnorm
 
+.PHONY: sim_requant
+sim_requant:
+	@echo "Simulating requantization..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_requant \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/postproc/requant.sv \
+		$(TB_DIR)/unit/tb_requant.sv \
+		-o $(BUILD_DIR)/Vtb_requant
+	$(BUILD_DIR)/Vtb_requant
+
 #------------------------------------------------------------------------------
 # Utility targets
 #------------------------------------------------------------------------------
@@ -219,6 +229,7 @@ help:
 	@echo "  make sim_tile    - Simulate compute tile"
 	@echo "  make sim_softmax - Simulate online softmax"
 	@echo "  make sim_rmsnorm - Simulate RMSNorm"
+	@echo "  make sim_requant - Simulate requantization"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
 	@echo "  make filelist    - List all RTL files"
