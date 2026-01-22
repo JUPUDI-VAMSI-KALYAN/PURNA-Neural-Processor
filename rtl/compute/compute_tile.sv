@@ -1,7 +1,17 @@
 //-----------------------------------------------------------------------------
 // File: compute_tile.sv
-// Description: Compute Tile wrapper containing systolic array, local buffers,
-//              and post-processing units
+// Description: Compute Tile wrapper containing systolic array and local buffers
+//              Phase 1: Simplified operation only
+//              - Single buffer (no double buffering)
+//              - Fixed tile size computation
+//              - Parameterizable ARRAY_SIZE for testing
+//
+//              Phase 2 TODOs:
+//              - Double buffering for weight/activation buffers
+//              - Tiled computation for large matrices
+//              - Backpressure handling
+//              - Post-processing integration
+//
 // Author: ThinkArc
 // Date: 2026-01
 //-----------------------------------------------------------------------------
@@ -9,122 +19,372 @@
 module compute_tile
     import npu_pkg::*;
 #(
-    parameter int TILE_ID = 0                               // Tile identifier
+    parameter int TILE_ID = 0,
+    parameter int ARRAY_SIZE = TILE_SIZE,  // Default 64x64, can override for testing
+    // Buffer depths: number of rows that can be stored
+    parameter int WEIGHT_BUF_DEPTH = 3 * 1024 * 1024 / (ARRAY_SIZE * DATA_WIDTH_INT8 / 8),
+    parameter int ACT_BUF_DEPTH = 2 * 1024 * 1024 / (ARRAY_SIZE * DATA_WIDTH_INT8 / 8)
 )(
     input  logic                        clk,
     input  logic                        rst_n,
 
     //-------------------------------------------------------------------------
-    // Configuration Interface
+    // Control Interface
     //-------------------------------------------------------------------------
-    input  tile_config_t                tile_cfg,           // Tile configuration
-    input  logic                        cfg_valid,          // Configuration valid
-    output logic                        cfg_ready,          // Ready to accept config
+    input  logic                        start,              // Start computation
+    input  precision_mode_t             precision_mode,     // INT8 or INT4
+    input  logic [15:0]                 matrix_m,           // M dimension (unused Phase 1)
+    input  logic [15:0]                 matrix_k,           // K dimension (unused Phase 1)
+    input  logic [15:0]                 matrix_n,           // N dimension (unused Phase 1)
+    output logic                        busy,               // Tile is busy
+    output logic                        done,               // Operation complete
 
     //-------------------------------------------------------------------------
-    // Weight Buffer Interface
+    // Weight Buffer Interface (external write port)
     //-------------------------------------------------------------------------
-    input  logic [NOC_DATA_WIDTH-1:0]   weight_data,        // Weight data from NoC
-    input  logic                        weight_valid,
-    output logic                        weight_ready,
+    input  logic                        weight_wr_en,
+    input  logic [$clog2(WEIGHT_BUF_DEPTH)-1:0] weight_wr_addr,
+    input  logic [ARRAY_SIZE-1:0][DATA_WIDTH_INT8-1:0] weight_wr_data,
 
     //-------------------------------------------------------------------------
-    // Activation Buffer Interface
+    // Activation Buffer Interface (external write port)
     //-------------------------------------------------------------------------
-    input  logic [NOC_DATA_WIDTH-1:0]   act_data,           // Activation data from NoC
-    input  logic                        act_valid,
-    output logic                        act_ready,
+    input  logic                        act_wr_en,
+    input  logic [$clog2(ACT_BUF_DEPTH)-1:0] act_wr_addr,
+    input  logic [ARRAY_SIZE-1:0][DATA_WIDTH_INT8-1:0] act_wr_data,
 
     //-------------------------------------------------------------------------
     // Result Output Interface
     //-------------------------------------------------------------------------
-    output logic [NOC_DATA_WIDTH-1:0]   result_data,        // Result data to NoC
     output logic                        result_valid,
-    input  logic                        result_ready,
+    output logic [ARRAY_SIZE-1:0][ACC_WIDTH-1:0] result_data,
+    input  logic                        result_ready,       // Backpressure (Phase 2)
 
     //-------------------------------------------------------------------------
-    // NoC Interface (for multi-tile communication)
+    // Partial Sum Interface (for tile chaining)
     //-------------------------------------------------------------------------
-    input  noc_flit_t                   noc_in,             // NoC input flit
-    input  logic                        noc_in_valid,
-    output logic                        noc_in_ready,
-
-    output noc_flit_t                   noc_out,            // NoC output flit
-    output logic                        noc_out_valid,
-    input  logic                        noc_out_ready,
-
-    //-------------------------------------------------------------------------
-    // Status
-    //-------------------------------------------------------------------------
-    output logic                        busy,               // Tile is busy
-    output logic                        done,               // Operation complete
-    output logic                        error               // Error flag
+    input  logic [ARRAY_SIZE-1:0][ACC_WIDTH-1:0] psum_in,
+    input  logic                        psum_in_valid,
+    output logic [ARRAY_SIZE-1:0][ACC_WIDTH-1:0] psum_out,
+    output logic                        psum_out_valid
 );
+
+    //=========================================================================
+    // Local Parameters
+    //=========================================================================
+    localparam int WEIGHT_ADDR_W = $clog2(WEIGHT_BUF_DEPTH);
+    localparam int ACT_ADDR_W = $clog2(ACT_BUF_DEPTH);
+
+    // Pipeline latency for array
+    localparam int ARRAY_PIPELINE_LATENCY = 2 * ARRAY_SIZE + 1;
+
+    // Number of cycles to load weights (systolic distribution)
+    localparam int WEIGHT_LOAD_CYCLES = 2 * ARRAY_SIZE - 1;
+
+    // Number of cycles to stream activations
+    localparam int ACT_STREAM_CYCLES = ARRAY_SIZE + ARRAY_PIPELINE_LATENCY;
+
+    //=========================================================================
+    // FSM States
+    //=========================================================================
+    typedef enum logic [2:0] {
+        IDLE,
+        LOAD_WEIGHTS,    // Load weights into systolic array
+        STREAM_ACT,      // Stream activations, compute
+        DRAIN_RESULTS,   // Wait for results to drain
+        DONE_STATE
+    } tile_state_t;
+
+    tile_state_t state, next_state;
 
     //=========================================================================
     // Internal Signals
     //=========================================================================
 
-    // Systolic array interface
-    logic [DATA_WIDTH_INT8-1:0] sa_weight_in [TILE_SIZE];
-    logic [DATA_WIDTH_INT8-1:0] sa_act_in    [TILE_SIZE];
-    logic [ACC_WIDTH-1:0]       sa_result    [TILE_SIZE];
-    logic                       sa_busy, sa_done;
+    // Weight buffer (simplified: single bank for Phase 1)
+    // Stores weights row by row, each row is ARRAY_SIZE bytes
+    logic [ARRAY_SIZE-1:0][DATA_WIDTH_INT8-1:0] weight_buf [ARRAY_SIZE-1:0];
 
-    // Post-processing control
-    logic                       postproc_enable;
-    logic [ACC_WIDTH-1:0]       postproc_in;
-    logic [DATA_WIDTH_INT8-1:0] postproc_out;
+    // Activation buffer (simplified: single bank for Phase 1)
+    logic [ARRAY_SIZE-1:0][DATA_WIDTH_INT8-1:0] act_buf [ARRAY_SIZE-1:0];
 
-    //=========================================================================
-    // Submodule Instances
-    //=========================================================================
+    // Data to systolic array
+    logic [DATA_WIDTH_INT8-1:0] weight_to_array [ARRAY_SIZE];
+    logic [DATA_WIDTH_INT8-1:0] act_to_array [ARRAY_SIZE];
 
-    // TODO: Instantiate systolic_array
-    // systolic_array #(
-    //     .ARRAY_SIZE(TILE_SIZE)
-    // ) u_systolic_array (
-    //     ...
-    // );
+    // Systolic array control signals
+    logic array_enable;
+    logic array_load_weight;
+    logic array_clear_acc;
+    logic array_start_compute;
+    logic array_weight_valid;
+    logic array_act_valid;
+    logic [ACC_WIDTH-1:0] array_psum_in [ARRAY_SIZE];
+    logic [ACC_WIDTH-1:0] array_result [ARRAY_SIZE];
+    logic array_result_valid;
+    logic array_busy;
+    logic array_done;
 
-    // TODO: Instantiate local weight buffer
-    // TODO: Instantiate local activation buffer
-    // TODO: Instantiate post-processing units (softmax, rmsnorm, requant)
-
-    //=========================================================================
-    // Implementation
-    //=========================================================================
-
-    // TODO: Configuration handling
-    // - Parse tile_config_t and set up operation
-
-    // TODO: Weight loading FSM
-    // - Stream weights from NoC to local buffer
-    // - Feed weights to systolic array
-
-    // TODO: Activation streaming
-    // - Stream activations with proper skew timing
-
-    // TODO: Result collection and post-processing
-    // - Collect results from systolic array
-    // - Apply configured post-processing
-    // - Stream results to NoC
-
-    // TODO: NoC packet handling for multi-tile operations
+    // Counters
+    logic [$clog2(WEIGHT_LOAD_CYCLES+1)-1:0] weight_load_cnt;
+    logic [$clog2(ACT_STREAM_CYCLES+1)-1:0] act_stream_cnt;
+    logic [$clog2(ARRAY_PIPELINE_LATENCY+1)-1:0] drain_cnt;
 
     //=========================================================================
-    // Placeholder assignments (remove after implementation)
+    // Weight Buffer - Write Port (from external DMA)
     //=========================================================================
-    assign cfg_ready     = 1'b1;
-    assign weight_ready  = 1'b1;
-    assign act_ready     = 1'b1;
-    assign result_data   = '0;
-    assign result_valid  = 1'b0;
-    assign noc_in_ready  = 1'b1;
-    assign noc_out       = '0;
-    assign noc_out_valid = 1'b0;
-    assign busy          = 1'b0;
-    assign done          = 1'b0;
-    assign error         = 1'b0;
+    // For Phase 1: We only use first ARRAY_SIZE rows
+    always_ff @(posedge clk) begin
+        if (weight_wr_en && weight_wr_addr < ARRAY_SIZE[$bits(weight_wr_addr)-1:0]) begin
+            weight_buf[weight_wr_addr[$clog2(ARRAY_SIZE)-1:0]] <= weight_wr_data;
+        end
+    end
+
+    //=========================================================================
+    // Activation Buffer - Write Port (from external DMA)
+    //=========================================================================
+    // For Phase 1: We only use first ARRAY_SIZE columns
+    always_ff @(posedge clk) begin
+        if (act_wr_en && act_wr_addr < ARRAY_SIZE[$bits(act_wr_addr)-1:0]) begin
+            act_buf[act_wr_addr[$clog2(ARRAY_SIZE)-1:0]] <= act_wr_data;
+        end
+    end
+
+    //=========================================================================
+    // Weight Data to Systolic Array
+    // During weight loading, provide weights row by row for systolic distribution
+    //=========================================================================
+    always_comb begin
+        for (int row = 0; row < ARRAY_SIZE; row++) begin
+            if (state == LOAD_WEIGHTS) begin
+                // Calculate which column weight to provide for this row
+                // Row i starts loading at cycle i, so col = cycle - row
+                automatic int col_idx;
+                col_idx = int'(weight_load_cnt) - row;
+                if (col_idx >= 0 && col_idx < ARRAY_SIZE) begin
+                    weight_to_array[row] = weight_buf[row][col_idx];
+                end else begin
+                    weight_to_array[row] = '0;
+                end
+            end else begin
+                weight_to_array[row] = '0;
+            end
+        end
+    end
+
+    //=========================================================================
+    // Activation Data to Systolic Array
+    // Stream activation columns one at a time
+    //=========================================================================
+    always_comb begin
+        for (int row = 0; row < ARRAY_SIZE; row++) begin
+            if (state == STREAM_ACT && act_stream_cnt < ARRAY_SIZE[$bits(act_stream_cnt)-1:0]) begin
+                // Activation[row][col] where col = act_stream_cnt
+                act_to_array[row] = act_buf[act_stream_cnt[$clog2(ARRAY_SIZE)-1:0]][row];
+            end else begin
+                act_to_array[row] = '0;
+            end
+        end
+    end
+
+    //=========================================================================
+    // Partial Sum Input Handling
+    //=========================================================================
+    always_comb begin
+        for (int i = 0; i < ARRAY_SIZE; i++) begin
+            if (psum_in_valid) begin
+                array_psum_in[i] = psum_in[i];
+            end else begin
+                array_psum_in[i] = '0;
+            end
+        end
+    end
+
+    //=========================================================================
+    // Systolic Array Instance
+    //=========================================================================
+    systolic_array #(
+        .ARRAY_SIZE(ARRAY_SIZE)
+    ) u_systolic_array (
+        .clk            (clk),
+        .rst_n          (rst_n),
+        .precision_mode (precision_mode),
+        .enable         (array_enable),
+        .load_weight    (array_load_weight),
+        .clear_acc      (array_clear_acc),
+        .start_compute  (array_start_compute),
+        .weight_in      (weight_to_array),
+        .weight_valid   (array_weight_valid),
+        .act_in         (act_to_array),
+        .act_valid      (array_act_valid),
+        .psum_in        (array_psum_in),
+        .result_out     (array_result),
+        .result_valid   (array_result_valid),
+        .busy           (array_busy),
+        .done           (array_done)
+    );
+
+    //=========================================================================
+    // Tile Controller FSM
+    //=========================================================================
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            state <= IDLE;
+        end else begin
+            state <= next_state;
+        end
+    end
+
+    always_comb begin
+        next_state = state;
+
+        case (state)
+            IDLE: begin
+                if (start) begin
+                    next_state = LOAD_WEIGHTS;
+                end
+            end
+
+            LOAD_WEIGHTS: begin
+                // Load all rows of weights with systolic distribution
+                // Need 2*ARRAY_SIZE-1 cycles for full distribution
+                if (weight_load_cnt >= WEIGHT_LOAD_CYCLES[$bits(weight_load_cnt)-1:0] - 1) begin
+                    next_state = STREAM_ACT;
+                end
+            end
+
+            STREAM_ACT: begin
+                // Stream ARRAY_SIZE activation columns + pipeline drain
+                if (act_stream_cnt >= ACT_STREAM_CYCLES[$bits(act_stream_cnt)-1:0] - 1) begin
+                    next_state = DRAIN_RESULTS;
+                end
+            end
+
+            DRAIN_RESULTS: begin
+                // Wait for final results to be valid
+                if (array_result_valid || drain_cnt >= ARRAY_PIPELINE_LATENCY[$bits(drain_cnt)-1:0]) begin
+                    next_state = DONE_STATE;
+                end
+            end
+
+            DONE_STATE: begin
+                next_state = IDLE;
+            end
+
+            default: begin
+                next_state = IDLE;
+            end
+        endcase
+    end
+
+    //=========================================================================
+    // Counter Logic
+    //=========================================================================
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            weight_load_cnt <= '0;
+            act_stream_cnt <= '0;
+            drain_cnt <= '0;
+        end else begin
+            case (state)
+                IDLE: begin
+                    weight_load_cnt <= '0;
+                    act_stream_cnt <= '0;
+                    drain_cnt <= '0;
+                end
+
+                LOAD_WEIGHTS: begin
+                    if (weight_load_cnt < WEIGHT_LOAD_CYCLES[$bits(weight_load_cnt)-1:0]) begin
+                        weight_load_cnt <= weight_load_cnt + 1;
+                    end
+                end
+
+                STREAM_ACT: begin
+                    if (act_stream_cnt < ACT_STREAM_CYCLES[$bits(act_stream_cnt)-1:0]) begin
+                        act_stream_cnt <= act_stream_cnt + 1;
+                    end
+                end
+
+                DRAIN_RESULTS: begin
+                    if (drain_cnt < ARRAY_PIPELINE_LATENCY[$bits(drain_cnt)-1:0]) begin
+                        drain_cnt <= drain_cnt + 1;
+                    end
+                end
+
+                default: begin
+                    // Keep values
+                end
+            endcase
+        end
+    end
+
+    //=========================================================================
+    // Systolic Array Control Signal Generation
+    //=========================================================================
+    always_comb begin
+        // Default values
+        array_enable = 1'b0;
+        array_load_weight = 1'b0;
+        array_clear_acc = 1'b0;
+        array_start_compute = 1'b0;
+        array_weight_valid = 1'b0;
+        array_act_valid = 1'b0;
+
+        case (state)
+            IDLE: begin
+                // Clear accumulators when starting
+                if (start) begin
+                    array_clear_acc = 1'b1;
+                end
+            end
+
+            LOAD_WEIGHTS: begin
+                array_load_weight = 1'b1;
+                array_weight_valid = 1'b1;
+            end
+
+            STREAM_ACT: begin
+                array_enable = 1'b1;
+                array_act_valid = (act_stream_cnt < ARRAY_SIZE[$bits(act_stream_cnt)-1:0]);
+            end
+
+            DRAIN_RESULTS: begin
+                // Keep enable high to let results drain
+                array_enable = 1'b1;
+            end
+
+            default: begin
+                // All signals low
+            end
+        endcase
+    end
+
+    //=========================================================================
+    // Output Assignments
+    //=========================================================================
+
+    // Busy when not idle
+    assign busy = (state != IDLE);
+
+    // Done pulse
+    assign done = (state == DONE_STATE);
+
+    // Result valid from systolic array
+    assign result_valid = array_result_valid;
+
+    // Result data
+    always_comb begin
+        for (int i = 0; i < ARRAY_SIZE; i++) begin
+            result_data[i] = array_result[i];
+        end
+    end
+
+    // Partial sum output (same as result for now)
+    always_comb begin
+        for (int i = 0; i < ARRAY_SIZE; i++) begin
+            psum_out[i] = array_result[i];
+        end
+    end
+    assign psum_out_valid = array_result_valid;
 
 endmodule
