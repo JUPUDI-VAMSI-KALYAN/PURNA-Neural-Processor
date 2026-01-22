@@ -1,0 +1,38 @@
+# Simulation outputs
+*.vcd
+*.fst
+*.fsdb
+*.shm/
+*.vpd
+
+# Verilator build
+obj_dir/
+build/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/
+
+# Logs
+*.log
+*.rpt
+transcript
+
+# Editor
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Synthesis outputs (future)
+synth/
+impl/
+*.dcp

@@ -1,0 +1,159 @@
+//-----------------------------------------------------------------------------
+// File: npu_pkg.sv
+// Description: NPU V0 global parameters, types, and enumerations
+// Author: ThinkArc
+// Date: 2026-01
+//-----------------------------------------------------------------------------
+
+package npu_pkg;
+
+    //=========================================================================
+    // Array Dimensions
+    //=========================================================================
+    parameter int TILE_SIZE  = 64;                              // 64x64 systolic array per tile
+    parameter int NUM_TILES  = 4;                               // 4 tiles total (2x2 mesh)
+    parameter int TOTAL_MACS = TILE_SIZE * TILE_SIZE * NUM_TILES; // 16,384 MACs
+
+    //=========================================================================
+    // Data Widths
+    //=========================================================================
+    parameter int DATA_WIDTH_INT8 = 8;                          // INT8 operand width
+    parameter int DATA_WIDTH_INT4 = 4;                          // INT4 operand width
+    parameter int ACC_WIDTH       = 32;                         // Accumulator width
+    parameter int WEIGHT_WIDTH    = 8;                          // Weight width (INT8)
+    parameter int ACT_WIDTH       = 8;                          // Activation width (INT8)
+
+    //=========================================================================
+    // Memory Sizes (in bytes)
+    //=========================================================================
+    parameter int WEIGHT_BUF_SIZE = 12 * 1024 * 1024;           // 12MB weight buffer
+    parameter int ACT_BUF_SIZE    = 8  * 1024 * 1024;           // 8MB activation buffer
+    parameter int KV_CACHE_SIZE   = 12 * 1024 * 1024;           // 12MB KV cache
+    parameter int TOTAL_SRAM      = 32 * 1024 * 1024;           // 32MB total on-chip SRAM
+
+    //=========================================================================
+    // Memory Address Widths
+    //=========================================================================
+    parameter int WEIGHT_ADDR_WIDTH = $clog2(WEIGHT_BUF_SIZE);  // Address width for weight buffer
+    parameter int ACT_ADDR_WIDTH    = $clog2(ACT_BUF_SIZE);     // Address width for activation buffer
+    parameter int KV_ADDR_WIDTH     = $clog2(KV_CACHE_SIZE);    // Address width for KV cache
+
+    //=========================================================================
+    // NoC Parameters
+    //=========================================================================
+    parameter int NOC_DATA_WIDTH = 256;                         // NoC flit width (bits)
+    parameter int NOC_LINK_BW    = 128;                         // Link bandwidth (GB/s)
+    parameter int NOC_X_DIM      = 2;                           // Mesh X dimension
+    parameter int NOC_Y_DIM      = 2;                           // Mesh Y dimension
+    parameter int NOC_ADDR_WIDTH = 4;                           // Router address width
+
+    //=========================================================================
+    // Clock and Timing
+    //=========================================================================
+    parameter int TARGET_FREQ_MHZ = 1000;                       // Target frequency: 1 GHz
+    parameter int PIPELINE_STAGES = 4;                          // Pipeline depth in PE
+
+    //=========================================================================
+    // DMA Parameters
+    //=========================================================================
+    parameter int DMA_BURST_LEN   = 16;                         // Burst length
+    parameter int DMA_ADDR_WIDTH  = 32;                         // DMA address width
+    parameter int DMA_DATA_WIDTH  = 256;                        // DMA data width
+
+    //=========================================================================
+    // Precision Mode Enumeration
+    //=========================================================================
+    typedef enum logic [1:0] {
+        PREC_INT8  = 2'b00,                                     // INT8 precision (1x throughput)
+        PREC_INT4  = 2'b01,                                     // INT4 precision (2x throughput)
+        PREC_FP16  = 2'b10,                                     // FP16 (future, reserved)
+        PREC_RSVD  = 2'b11                                      // Reserved
+    } precision_mode_t;
+
+    //=========================================================================
+    // Operation Types
+    //=========================================================================
+    typedef enum logic [3:0] {
+        OP_NOP      = 4'b0000,                                  // No operation
+        OP_MATMUL   = 4'b0001,                                  // Matrix multiply
+        OP_CONV     = 4'b0010,                                  // Convolution
+        OP_SOFTMAX  = 4'b0011,                                  // Softmax
+        OP_RMSNORM  = 4'b0100,                                  // RMSNorm
+        OP_GELU     = 4'b0101,                                  // GELU activation
+        OP_SILU     = 4'b0110,                                  // SiLU activation
+        OP_REQUANT  = 4'b0111,                                  // Requantization
+        OP_DMA_RD   = 4'b1000,                                  // DMA read
+        OP_DMA_WR   = 4'b1001                                   // DMA write
+    } op_type_t;
+
+    //=========================================================================
+    // FSM States for Layer Sequencer
+    //=========================================================================
+    typedef enum logic [2:0] {
+        SEQ_IDLE     = 3'b000,                                  // Idle
+        SEQ_LOAD_W   = 3'b001,                                  // Load weights
+        SEQ_LOAD_A   = 3'b010,                                  // Load activations
+        SEQ_COMPUTE  = 3'b011,                                  // Compute
+        SEQ_STORE    = 3'b100,                                  // Store results
+        SEQ_POSTPROC = 3'b101,                                  // Post-processing
+        SEQ_DONE     = 3'b110                                   // Done
+    } seq_state_t;
+
+    //=========================================================================
+    // NoC Packet Types
+    //=========================================================================
+    typedef enum logic [1:0] {
+        NOC_DATA    = 2'b00,                                    // Data packet
+        NOC_REQ     = 2'b01,                                    // Request packet
+        NOC_ACK     = 2'b10,                                    // Acknowledge packet
+        NOC_CTRL    = 2'b11                                     // Control packet
+    } noc_pkt_type_t;
+
+    //=========================================================================
+    // NoC Flit Structure
+    //=========================================================================
+    typedef struct packed {
+        logic [NOC_ADDR_WIDTH-1:0]  src_x;                      // Source X coordinate
+        logic [NOC_ADDR_WIDTH-1:0]  src_y;                      // Source Y coordinate
+        logic [NOC_ADDR_WIDTH-1:0]  dst_x;                      // Destination X coordinate
+        logic [NOC_ADDR_WIDTH-1:0]  dst_y;                      // Destination Y coordinate
+        noc_pkt_type_t              pkt_type;                   // Packet type
+        logic [NOC_DATA_WIDTH-17:0] payload;                    // Payload data
+    } noc_flit_t;
+
+    //=========================================================================
+    // DMA Descriptor
+    //=========================================================================
+    typedef struct packed {
+        logic [DMA_ADDR_WIDTH-1:0]  src_addr;                   // Source address
+        logic [DMA_ADDR_WIDTH-1:0]  dst_addr;                   // Destination address
+        logic [15:0]                length;                     // Transfer length
+        logic                       direction;                  // 0: read, 1: write
+        logic                       valid;                      // Descriptor valid
+    } dma_desc_t;
+
+    //=========================================================================
+    // Compute Tile Configuration
+    //=========================================================================
+    typedef struct packed {
+        precision_mode_t            precision;                  // Precision mode
+        op_type_t                   operation;                  // Operation type
+        logic [15:0]                m_dim;                      // M dimension
+        logic [15:0]                n_dim;                      // N dimension
+        logic [15:0]                k_dim;                      // K dimension
+    } tile_config_t;
+
+    //=========================================================================
+    // Helper Functions
+    //=========================================================================
+
+    // Calculate number of INT4 MACs per INT8 MAC cycle
+    function automatic int get_throughput_mult(precision_mode_t mode);
+        case (mode)
+            PREC_INT8: return 1;
+            PREC_INT4: return 2;
+            default:   return 1;
+        endcase
+    endfunction
+
+endpackage

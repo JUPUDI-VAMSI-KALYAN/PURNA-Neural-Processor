@@ -1,0 +1,26 @@
+# Verilator flags for NPU V0 project
+
+# Language settings
+--sv
+--timing
+
+# Trace settings
+--trace
+--trace-fst
+--trace-structs
+--trace-params
+
+# Warning settings
+-Wall
+-Wno-DECLFILENAME
+-Wno-UNUSED
+-Wno-UNDRIVEN
+-Wno-PINCONNECTEMPTY
+
+# Performance
+--threads 4
+-O3
+
+# Defines
++define+SIMULATION
++define+VERILATOR

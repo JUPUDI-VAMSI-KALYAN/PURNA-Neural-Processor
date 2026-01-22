@@ -1,0 +1,209 @@
+#------------------------------------------------------------------------------
+# NPU V0 Simulation Makefile
+# Author: ThinkArc
+# Date: 2026-01
+#------------------------------------------------------------------------------
+
+# Project paths
+PROJECT_ROOT := $(shell dirname $(realpath $(lastword $(MAKEFILE_LIST))))/..
+RTL_DIR      := $(PROJECT_ROOT)/rtl
+TB_DIR       := $(PROJECT_ROOT)/tb
+SIM_DIR      := $(PROJECT_ROOT)/sim
+BUILD_DIR    := $(SIM_DIR)/obj_dir
+
+# Tool settings
+VERILATOR    := verilator
+VERILATOR_FLAGS := --sv --timing --trace --trace-fst \
+                   -Wall -Wno-fatal \
+                   --top-module $(TOP) \
+                   -I$(RTL_DIR)/pkg \
+                   -I$(TB_DIR)/common
+
+# RTL source files
+PKG_FILES := \
+    $(RTL_DIR)/pkg/npu_pkg.sv
+
+COMPUTE_FILES := \
+    $(RTL_DIR)/compute/mac_unit.sv \
+    $(RTL_DIR)/compute/pe.sv \
+    $(RTL_DIR)/compute/systolic_array.sv \
+    $(RTL_DIR)/compute/compute_tile.sv
+
+MEMORY_FILES := \
+    $(RTL_DIR)/memory/sram_sp.sv \
+    $(RTL_DIR)/memory/sram_dp.sv \
+    $(RTL_DIR)/memory/weight_buffer.sv \
+    $(RTL_DIR)/memory/activation_buffer.sv \
+    $(RTL_DIR)/memory/kv_cache.sv
+
+POSTPROC_FILES := \
+    $(RTL_DIR)/postproc/online_softmax.sv \
+    $(RTL_DIR)/postproc/rmsnorm.sv \
+    $(RTL_DIR)/postproc/activation_lut.sv \
+    $(RTL_DIR)/postproc/requant.sv
+
+INTERCONNECT_FILES := \
+    $(RTL_DIR)/interconnect/noc_router.sv \
+    $(RTL_DIR)/interconnect/noc_link.sv \
+    $(RTL_DIR)/interconnect/noc_mesh_2x2.sv
+
+CONTROL_FILES := \
+    $(RTL_DIR)/control/dma_engine.sv \
+    $(RTL_DIR)/control/layer_sequencer.sv \
+    $(RTL_DIR)/control/tile_coordinator.sv
+
+TOP_FILES := \
+    $(RTL_DIR)/top/npu_tile.sv \
+    $(RTL_DIR)/top/npu_top.sv
+
+TB_COMMON_FILES := \
+    $(TB_DIR)/common/tb_pkg.sv \
+    $(TB_DIR)/common/clk_rst_gen.sv
+
+ALL_RTL := $(PKG_FILES) $(COMPUTE_FILES) $(MEMORY_FILES) $(POSTPROC_FILES) \
+           $(INTERCONNECT_FILES) $(CONTROL_FILES) $(TOP_FILES)
+
+#------------------------------------------------------------------------------
+# Default target
+#------------------------------------------------------------------------------
+.PHONY: all
+all: lint
+
+#------------------------------------------------------------------------------
+# Lint targets
+#------------------------------------------------------------------------------
+# Common lint flags - suppress multi-top warning when linting multiple files
+LINT_FLAGS := --lint-only -Wno-MULTITOP -Wno-UNDRIVEN -Wno-UNUSED
+
+.PHONY: lint
+lint: lint_pkg lint_compute lint_memory lint_postproc lint_interconnect lint_control lint_top
+	@echo "All lint checks passed!"
+
+.PHONY: lint_pkg
+lint_pkg:
+	@echo "Linting package files..."
+	$(VERILATOR) $(LINT_FLAGS) $(PKG_FILES)
+
+.PHONY: lint_compute
+lint_compute:
+	@echo "Linting compute files..."
+	$(VERILATOR) $(LINT_FLAGS) -I$(RTL_DIR)/pkg $(PKG_FILES) $(COMPUTE_FILES)
+
+.PHONY: lint_memory
+lint_memory:
+	@echo "Linting memory files..."
+	$(VERILATOR) $(LINT_FLAGS) -I$(RTL_DIR)/pkg $(PKG_FILES) $(MEMORY_FILES)
+
+.PHONY: lint_postproc
+lint_postproc:
+	@echo "Linting postproc files..."
+	$(VERILATOR) $(LINT_FLAGS) -I$(RTL_DIR)/pkg $(PKG_FILES) $(POSTPROC_FILES)
+
+.PHONY: lint_interconnect
+lint_interconnect:
+	@echo "Linting interconnect files..."
+	$(VERILATOR) $(LINT_FLAGS) -I$(RTL_DIR)/pkg $(PKG_FILES) $(INTERCONNECT_FILES)
+
+.PHONY: lint_control
+lint_control:
+	@echo "Linting control files..."
+	$(VERILATOR) $(LINT_FLAGS) -I$(RTL_DIR)/pkg $(PKG_FILES) $(CONTROL_FILES)
+
+.PHONY: lint_top
+lint_top:
+	@echo "Linting top-level files..."
+	$(VERILATOR) $(LINT_FLAGS) -I$(RTL_DIR)/pkg $(PKG_FILES) $(COMPUTE_FILES) \
+		$(MEMORY_FILES) $(POSTPROC_FILES) $(INTERCONNECT_FILES) $(CONTROL_FILES) $(TOP_FILES)
+
+#------------------------------------------------------------------------------
+# Compile targets
+#------------------------------------------------------------------------------
+.PHONY: compile
+compile:
+	@echo "Compiling all RTL..."
+	$(VERILATOR) --cc $(VERILATOR_FLAGS) --top-module npu_top $(ALL_RTL)
+
+#------------------------------------------------------------------------------
+# Simulation targets
+#------------------------------------------------------------------------------
+.PHONY: sim_mac
+sim_mac: TOP=tb_mac_unit
+sim_mac:
+	@echo "Simulating MAC unit..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) \
+		-I$(RTL_DIR)/pkg -I$(TB_DIR)/common \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/compute/mac_unit.sv \
+		$(TB_DIR)/unit/tb_mac_unit.sv \
+		-o $(BUILD_DIR)/Vtb_mac_unit
+	$(BUILD_DIR)/Vtb_mac_unit
+
+.PHONY: sim_pe
+sim_pe: TOP=tb_pe
+sim_pe:
+	@echo "Simulating PE..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) \
+		-I$(RTL_DIR)/pkg -I$(TB_DIR)/common \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/compute/mac_unit.sv \
+		$(RTL_DIR)/compute/pe.sv \
+		$(TB_DIR)/unit/tb_pe.sv \
+		-o $(BUILD_DIR)/Vtb_pe
+	$(BUILD_DIR)/Vtb_pe
+
+.PHONY: sim_array
+sim_array: TOP=tb_systolic_array
+sim_array:
+	@echo "Simulating systolic array..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) \
+		-I$(RTL_DIR)/pkg -I$(TB_DIR)/common \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/compute/mac_unit.sv \
+		$(RTL_DIR)/compute/pe.sv \
+		$(RTL_DIR)/compute/systolic_array.sv \
+		$(TB_DIR)/unit/tb_systolic_array.sv \
+		-o $(BUILD_DIR)/Vtb_systolic_array
+	$(BUILD_DIR)/Vtb_systolic_array
+
+.PHONY: sim_tile
+sim_tile: TOP=tb_compute_tile
+sim_tile:
+	@echo "Simulating compute tile..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) \
+		-I$(RTL_DIR)/pkg -I$(TB_DIR)/common \
+		$(PKG_FILES) $(TB_COMMON_FILES) $(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_compute_tile.sv \
+		-o $(BUILD_DIR)/Vtb_compute_tile
+	$(BUILD_DIR)/Vtb_compute_tile
+
+#------------------------------------------------------------------------------
+# Utility targets
+#------------------------------------------------------------------------------
+.PHONY: clean
+clean:
+	rm -rf $(BUILD_DIR)
+	rm -f *.vcd *.fst *.log
+
+.PHONY: view
+view:
+	gtkwave *.fst &
+
+.PHONY: filelist
+filelist:
+	@echo "RTL files:"
+	@for f in $(ALL_RTL); do echo "  $$f"; done
+
+.PHONY: help
+help:
+	@echo "NPU V0 Simulation Makefile"
+	@echo ""
+	@echo "Targets:"
+	@echo "  make lint        - Lint all RTL files"
+	@echo "  make compile     - Compile all RTL"
+	@echo "  make sim_mac     - Simulate MAC unit"
+	@echo "  make sim_pe      - Simulate PE"
+	@echo "  make sim_array   - Simulate systolic array"
+	@echo "  make sim_tile    - Simulate compute tile"
+	@echo "  make clean       - Clean build artifacts"
+	@echo "  make view        - Open waveform viewer"
+	@echo "  make filelist    - List all RTL files"
