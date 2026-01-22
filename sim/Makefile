@@ -15,7 +15,6 @@ BUILD_DIR    := $(SIM_DIR)/obj_dir
 VERILATOR    := verilator
 VERILATOR_FLAGS := --sv --timing --trace --trace-fst \
                    -Wall -Wno-fatal \
-                   --top-module $(TOP) \
                    -I$(RTL_DIR)/pkg \
                    -I$(TB_DIR)/common
 
@@ -127,11 +126,9 @@ compile:
 # Simulation targets
 #------------------------------------------------------------------------------
 .PHONY: sim_mac
-sim_mac: TOP=tb_mac_unit
 sim_mac:
 	@echo "Simulating MAC unit..."
-	$(VERILATOR) --binary $(VERILATOR_FLAGS) \
-		-I$(RTL_DIR)/pkg -I$(TB_DIR)/common \
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_mac_unit \
 		$(PKG_FILES) $(TB_COMMON_FILES) \
 		$(RTL_DIR)/compute/mac_unit.sv \
 		$(TB_DIR)/unit/tb_mac_unit.sv \
@@ -139,11 +136,9 @@ sim_mac:
 	$(BUILD_DIR)/Vtb_mac_unit
 
 .PHONY: sim_pe
-sim_pe: TOP=tb_pe
 sim_pe:
 	@echo "Simulating PE..."
-	$(VERILATOR) --binary $(VERILATOR_FLAGS) \
-		-I$(RTL_DIR)/pkg -I$(TB_DIR)/common \
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_pe \
 		$(PKG_FILES) $(TB_COMMON_FILES) \
 		$(RTL_DIR)/compute/mac_unit.sv \
 		$(RTL_DIR)/compute/pe.sv \
@@ -152,11 +147,9 @@ sim_pe:
 	$(BUILD_DIR)/Vtb_pe
 
 .PHONY: sim_array
-sim_array: TOP=tb_systolic_array
 sim_array:
 	@echo "Simulating systolic array..."
-	$(VERILATOR) --binary $(VERILATOR_FLAGS) \
-		-I$(RTL_DIR)/pkg -I$(TB_DIR)/common \
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_systolic_array \
 		$(PKG_FILES) $(TB_COMMON_FILES) \
 		$(RTL_DIR)/compute/mac_unit.sv \
 		$(RTL_DIR)/compute/pe.sv \
@@ -166,11 +159,9 @@ sim_array:
 	$(BUILD_DIR)/Vtb_systolic_array
 
 .PHONY: sim_tile
-sim_tile: TOP=tb_compute_tile
 sim_tile:
 	@echo "Simulating compute tile..."
-	$(VERILATOR) --binary $(VERILATOR_FLAGS) \
-		-I$(RTL_DIR)/pkg -I$(TB_DIR)/common \
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_compute_tile \
 		$(PKG_FILES) $(TB_COMMON_FILES) $(COMPUTE_FILES) \
 		$(TB_DIR)/integration/tb_compute_tile.sv \
 		-o $(BUILD_DIR)/Vtb_compute_tile

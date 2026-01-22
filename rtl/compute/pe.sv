@@ -50,8 +50,8 @@ module pe
     //=========================================================================
     // Internal Signals
     //=========================================================================
-    logic [DATA_WIDTH_INT8-1:0] weight_reg;                 // Stationary weight register
     logic [DATA_WIDTH_INT8-1:0] act_reg;                    // Activation pipeline register
+    logic [DATA_WIDTH_INT8-1:0] weight_pipe_reg;            // Weight forwarding register
     logic [ACC_WIDTH-1:0]       mac_result;
     logic                       mac_valid;
 
@@ -64,7 +64,8 @@ module pe
         .precision_mode (precision_mode),
         .enable         (enable),
         .clear_acc      (clear_acc),
-        .weight_in      (weight_reg),
+        .load_weight    (load_weight),
+        .weight_in      (weight_in),
         .act_in         (act_reg),
         .acc_in         (psum_in),
         .acc_out        (mac_result),
@@ -72,28 +73,37 @@ module pe
     );
 
     //=========================================================================
-    // Implementation
+    // Weight Forwarding (for broadcast during load phase)
     //=========================================================================
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            weight_pipe_reg <= '0;
+        end else if (load_weight) begin
+            weight_pipe_reg <= weight_in;
+        end
+    end
 
-    // TODO: Weight register logic
-    // - Load weight when load_weight is asserted
-    // - Hold weight during computation (weight-stationary)
-
-    // TODO: Activation forwarding
-    // - Register act_in and forward to act_out (systolic flow)
-
-    // TODO: Weight forwarding for broadcast
-    // - Forward weight_in to weight_out during load phase
-
-    // TODO: Partial sum routing
-    // - psum_out <= mac_result
+    // Forward weight to right neighbor during load phase
+    assign weight_out = weight_pipe_reg;
 
     //=========================================================================
-    // Placeholder assignments (remove after implementation)
+    // Activation Forwarding (systolic flow - top to bottom)
     //=========================================================================
-    assign weight_out = '0;
-    assign act_out    = '0;
-    assign psum_out   = '0;
-    assign valid_out  = 1'b0;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            act_reg <= '0;
+        end else if (enable) begin
+            act_reg <= act_in;
+        end
+    end
+
+    // Forward activation to bottom neighbor
+    assign act_out = act_reg;
+
+    //=========================================================================
+    // Partial Sum Output
+    //=========================================================================
+    assign psum_out  = mac_result;
+    assign valid_out = mac_valid;
 
 endmodule
