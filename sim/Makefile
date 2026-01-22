@@ -167,6 +167,16 @@ sim_tile:
 		-o $(BUILD_DIR)/Vtb_compute_tile
 	$(BUILD_DIR)/Vtb_compute_tile
 
+.PHONY: sim_softmax
+sim_softmax:
+	@echo "Simulating online softmax..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_online_softmax \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/postproc/online_softmax.sv \
+		$(TB_DIR)/unit/tb_online_softmax.sv \
+		-o $(BUILD_DIR)/Vtb_online_softmax
+	$(BUILD_DIR)/Vtb_online_softmax
+
 #------------------------------------------------------------------------------
 # Utility targets
 #------------------------------------------------------------------------------
@@ -195,6 +205,7 @@ help:
 	@echo "  make sim_pe      - Simulate PE"
 	@echo "  make sim_array   - Simulate systolic array"
 	@echo "  make sim_tile    - Simulate compute tile"
+	@echo "  make sim_softmax - Simulate online softmax"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
 	@echo "  make filelist    - List all RTL files"
