@@ -36,6 +36,7 @@ MEMORY_FILES := \
     $(RTL_DIR)/memory/kv_cache.sv
 
 POSTPROC_FILES := \
+    $(RTL_DIR)/postproc/lod.sv \
     $(RTL_DIR)/postproc/online_softmax.sv \
     $(RTL_DIR)/postproc/rmsnorm.sv \
     $(RTL_DIR)/postproc/activation_lut.sv \
@@ -177,6 +178,17 @@ sim_softmax:
 		-o $(BUILD_DIR)/Vtb_online_softmax
 	$(BUILD_DIR)/Vtb_online_softmax
 
+.PHONY: sim_rmsnorm
+sim_rmsnorm:
+	@echo "Simulating RMSNorm..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_rmsnorm \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/postproc/lod.sv \
+		$(RTL_DIR)/postproc/rmsnorm.sv \
+		$(TB_DIR)/unit/tb_rmsnorm.sv \
+		-o $(BUILD_DIR)/Vtb_rmsnorm
+	$(BUILD_DIR)/Vtb_rmsnorm
+
 #------------------------------------------------------------------------------
 # Utility targets
 #------------------------------------------------------------------------------
@@ -206,6 +218,7 @@ help:
 	@echo "  make sim_array   - Simulate systolic array"
 	@echo "  make sim_tile    - Simulate compute tile"
 	@echo "  make sim_softmax - Simulate online softmax"
+	@echo "  make sim_rmsnorm - Simulate RMSNorm"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
 	@echo "  make filelist    - List all RTL files"
