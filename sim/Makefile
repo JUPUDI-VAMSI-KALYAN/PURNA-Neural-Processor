@@ -42,6 +42,10 @@ POSTPROC_FILES := \
     $(RTL_DIR)/postproc/activation_lut.sv \
     $(RTL_DIR)/postproc/requant.sv
 
+COMMON_FILES := \
+    $(RTL_DIR)/common/vec_to_stream.sv \
+    $(RTL_DIR)/common/stream_to_vec.sv
+
 INTERCONNECT_FILES := \
     $(RTL_DIR)/interconnect/noc_router.sv \
     $(RTL_DIR)/interconnect/noc_link.sv \
@@ -209,6 +213,37 @@ sim_activation:
 		-o $(BUILD_DIR)/Vtb_activation_lut
 	$(BUILD_DIR)/Vtb_activation_lut
 
+.PHONY: sim_vec_to_stream
+sim_vec_to_stream:
+	@echo "Simulating vector-to-stream adapter..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_vec_to_stream \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/common/vec_to_stream.sv \
+		$(TB_DIR)/unit/tb_vec_to_stream.sv \
+		-o $(BUILD_DIR)/Vtb_vec_to_stream
+	$(BUILD_DIR)/Vtb_vec_to_stream
+
+.PHONY: sim_stream_to_vec
+sim_stream_to_vec:
+	@echo "Simulating stream-to-vector adapter..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_stream_to_vec \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/common/stream_to_vec.sv \
+		$(TB_DIR)/unit/tb_stream_to_vec.sv \
+		-o $(BUILD_DIR)/Vtb_stream_to_vec
+	$(BUILD_DIR)/Vtb_stream_to_vec
+
+.PHONY: sim_npu_tile
+sim_npu_tile:
+	@echo "Simulating NPU tile integration..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_npu_tile \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) $(POSTPROC_FILES) \
+		$(RTL_DIR)/top/npu_tile.sv \
+		$(TB_DIR)/integration/tb_npu_tile.sv \
+		-o $(BUILD_DIR)/Vtb_npu_tile
+	$(BUILD_DIR)/Vtb_npu_tile
+
 #------------------------------------------------------------------------------
 # Utility targets
 #------------------------------------------------------------------------------
@@ -241,6 +276,9 @@ help:
 	@echo "  make sim_rmsnorm - Simulate RMSNorm"
 	@echo "  make sim_requant - Simulate requantization"
 	@echo "  make sim_activation - Simulate activation LUT"
+	@echo "  make sim_vec_to_stream - Simulate vector-to-stream adapter"
+	@echo "  make sim_stream_to_vec - Simulate stream-to-vector adapter"
+	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
 	@echo "  make filelist    - List all RTL files"
