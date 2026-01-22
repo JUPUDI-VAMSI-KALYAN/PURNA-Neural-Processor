@@ -1,7 +1,10 @@
 //-----------------------------------------------------------------------------
 // File: pe.sv
-// Description: Processing Element for systolic array
-//              Contains MAC unit, weight register, and routing logic
+// Description: Processing Element for systolic array (Weight-Stationary)
+//              Contains MAC unit and dataflow logic for systolic operation
+//              - Weights: Loaded once, held stationary in MAC's weight register
+//              - Activations: Flow left-to-right, 1 cycle delay per PE
+//              - Partial Sums: Flow top-to-bottom, accumulated at each PE
 // Author: ThinkArc
 // Date: 2026-01
 //-----------------------------------------------------------------------------
@@ -24,22 +27,22 @@ module pe
     input  logic                        clear_acc,          // Clear accumulator
 
     //-------------------------------------------------------------------------
-    // Weight Input (from left neighbor or weight buffer)
+    // Weight Input (systolic weight distribution)
     //-------------------------------------------------------------------------
-    input  logic [DATA_WIDTH_INT8-1:0]  weight_in,          // Weight input
-    output logic [DATA_WIDTH_INT8-1:0]  weight_out,         // Weight output (to right)
+    input  logic [DATA_WIDTH_INT8-1:0]  weight_in,          // Weight from left/controller
+    output logic [DATA_WIDTH_INT8-1:0]  weight_out,         // Weight to right neighbor
 
     //-------------------------------------------------------------------------
-    // Activation Input (from top neighbor or activation buffer)
+    // Activation Input (systolic flow: left to right)
     //-------------------------------------------------------------------------
-    input  logic [DATA_WIDTH_INT8-1:0]  act_in,             // Activation from top
-    output logic [DATA_WIDTH_INT8-1:0]  act_out,            // Activation to bottom
+    input  logic [DATA_WIDTH_INT8-1:0]  act_in,             // Activation from left
+    output logic [DATA_WIDTH_INT8-1:0]  act_out,            // Activation to right (1 cycle delayed)
 
     //-------------------------------------------------------------------------
-    // Partial Sum Interface (vertical accumulation)
+    // Partial Sum Interface (vertical accumulation: top to bottom)
     //-------------------------------------------------------------------------
-    input  logic [ACC_WIDTH-1:0]        psum_in,            // Partial sum from top
-    output logic [ACC_WIDTH-1:0]        psum_out,           // Partial sum to bottom
+    input  logic [ACC_WIDTH-1:0]        psum_in,            // Partial sum from PE above
+    output logic [ACC_WIDTH-1:0]        psum_out,           // Partial sum to PE below
 
     //-------------------------------------------------------------------------
     // Status
@@ -73,7 +76,9 @@ module pe
     );
 
     //=========================================================================
-    // Weight Forwarding (for broadcast during load phase)
+    // Weight Forwarding (systolic weight distribution: left to right)
+    // Captures weight on load_weight pulse and forwards to right neighbor
+    // Enables staggered weight loading across PE columns
     //=========================================================================
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -83,11 +88,13 @@ module pe
         end
     end
 
-    // Forward weight to right neighbor during load phase
+    // Forward weight to right neighbor (1 cycle delayed from input)
     assign weight_out = weight_pipe_reg;
 
     //=========================================================================
-    // Activation Forwarding (systolic flow - top to bottom)
+    // Activation Forwarding (systolic flow: left to right)
+    // Captures activation and forwards to right neighbor with 1 cycle delay
+    // This creates the diagonal wavefront of activations across the array
     //=========================================================================
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -97,7 +104,7 @@ module pe
         end
     end
 
-    // Forward activation to bottom neighbor
+    // Forward activation to right neighbor (1 cycle delayed from input)
     assign act_out = act_reg;
 
     //=========================================================================
