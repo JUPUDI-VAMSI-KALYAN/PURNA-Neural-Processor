@@ -34,6 +34,7 @@ MEMORY_FILES := \
     $(RTL_DIR)/memory/sram_controller.sv \
     $(RTL_DIR)/memory/dma_engine.sv \
     $(RTL_DIR)/memory/kv_cache_mgr.sv \
+    $(RTL_DIR)/memory/lpddr5x_ctrl.sv \
     $(RTL_DIR)/memory/weight_buffer.sv \
     $(RTL_DIR)/memory/activation_buffer.sv \
     $(RTL_DIR)/memory/kv_cache.sv
@@ -55,6 +56,7 @@ INTERCONNECT_FILES := \
     $(RTL_DIR)/interconnect/noc_mesh_2x2.sv
 
 CONTROL_FILES := \
+    $(RTL_DIR)/control/cmd_decoder.sv \
     $(RTL_DIR)/control/layer_sequencer.sv \
     $(RTL_DIR)/control/tile_coordinator.sv
 
@@ -266,6 +268,26 @@ sim_kv_cache:
 		-o $(BUILD_DIR)/Vtb_kv_cache_mgr
 	$(BUILD_DIR)/Vtb_kv_cache_mgr
 
+.PHONY: sim_lpddr5x
+sim_lpddr5x:
+	@echo "Simulating LPDDR5X controller..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_lpddr5x_ctrl \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/memory/lpddr5x_ctrl.sv \
+		$(TB_DIR)/unit/tb_lpddr5x_ctrl.sv \
+		-o $(BUILD_DIR)/Vtb_lpddr5x_ctrl
+	$(BUILD_DIR)/Vtb_lpddr5x_ctrl
+
+.PHONY: sim_cmd_decoder
+sim_cmd_decoder:
+	@echo "Simulating command decoder..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_cmd_decoder \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/control/cmd_decoder.sv \
+		$(TB_DIR)/unit/tb_cmd_decoder.sv \
+		-o $(BUILD_DIR)/Vtb_cmd_decoder
+	$(BUILD_DIR)/Vtb_cmd_decoder
+
 .PHONY: sim_npu_tile
 sim_npu_tile:
 	@echo "Simulating NPU tile integration..."
@@ -314,6 +336,8 @@ help:
 	@echo "  make sim_sram_controller - Simulate SRAM controller"
 	@echo "  make sim_dma_engine - Simulate DMA engine"
 	@echo "  make sim_kv_cache - Simulate KV cache manager"
+	@echo "  make sim_lpddr5x - Simulate LPDDR5X controller"
+	@echo "  make sim_cmd_decoder - Simulate command decoder"
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
