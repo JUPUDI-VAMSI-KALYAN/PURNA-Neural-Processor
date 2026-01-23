@@ -34,18 +34,24 @@ module sram_sp
     //=========================================================================
     // Implementation
     //=========================================================================
+    // Synchronous single-port SRAM
+    // - Write has priority over read when both ce and we are asserted
+    // - Read-during-write behavior: read returns old data
 
-    // TODO: Implement single-port SRAM behavior
-    // - Synchronous read and write
-    // - Write: if (ce && we) mem[addr] <= din
-    // - Read:  if (ce && !we) dout <= mem[addr]
-
-    // TODO: Add optional byte-enable support
-    // TODO: Add optional read-during-write behavior selection
-
-    //=========================================================================
-    // Placeholder (remove after implementation)
-    //=========================================================================
-    assign dout = '0;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            dout <= '0;
+        end else begin
+            if (ce) begin
+                if (we) begin
+                    // Write operation
+                    mem[addr] <= din;
+                end else begin
+                    // Read operation
+                    dout <= mem[addr];
+                end
+            end
+        end
+    end
 
 endmodule

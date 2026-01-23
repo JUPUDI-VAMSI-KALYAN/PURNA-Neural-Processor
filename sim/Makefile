@@ -63,7 +63,8 @@ CONTROL_FILES := \
 
 INFRA_FILES := \
     $(RTL_DIR)/infra/clk_rst_tree.sv \
-    $(RTL_DIR)/infra/power_gating_ctrl.sv
+    $(RTL_DIR)/infra/power_gating_ctrl.sv \
+    $(RTL_DIR)/infra/debug_jtag.sv
 
 TOP_FILES := \
     $(RTL_DIR)/top/npu_tile.sv \
@@ -333,6 +334,16 @@ sim_power_gating:
 		-o $(BUILD_DIR)/Vtb_power_gating_ctrl
 	$(BUILD_DIR)/Vtb_power_gating_ctrl
 
+.PHONY: sim_debug_jtag
+sim_debug_jtag:
+	@echo "Simulating debug/JTAG interface..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_debug_jtag \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/infra/debug_jtag.sv \
+		$(TB_DIR)/unit/tb_debug_jtag.sv \
+		-o $(BUILD_DIR)/Vtb_debug_jtag
+	$(BUILD_DIR)/Vtb_debug_jtag
+
 .PHONY: sim_npu_top
 sim_npu_top:
 	@echo "Simulating NPU top integration..."
@@ -398,6 +409,7 @@ help:
 	@echo "  make sim_axi_interface - Simulate AXI interface"
 	@echo "  make sim_clk_rst - Simulate clock/reset tree"
 	@echo "  make sim_power_gating - Simulate power gating controller"
+	@echo "  make sim_debug_jtag - Simulate debug/JTAG interface"
 	@echo "  make sim_npu_top - Simulate NPU top integration"
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make clean       - Clean build artifacts"

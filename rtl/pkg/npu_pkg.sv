@@ -56,9 +56,13 @@ package npu_pkg;
     //=========================================================================
     // DMA Parameters
     //=========================================================================
-    parameter int DMA_BURST_LEN   = 16;                         // Burst length
-    parameter int DMA_ADDR_WIDTH  = 32;                         // DMA address width
-    parameter int DMA_DATA_WIDTH  = 256;                        // DMA data width
+    parameter int DMA_BURST_LEN    = 16;                        // Burst length
+    parameter int DMA_ADDR_WIDTH   = 32;                        // Legacy DMA address width
+    parameter int DMA_DATA_WIDTH   = 256;                       // Legacy DMA data width
+    parameter int AXI_DATA_WIDTH   = 512;                       // AXI4 data width (64 bytes per beat)
+    parameter int AXI_ADDR_WIDTH   = 40;                        // AXI4 address width (1 TB space)
+    parameter int SRAM_CTRL_ADDR_W = 20;                        // SRAM controller address width
+    parameter int DESC_FIFO_DEPTH  = 16;                        // DMA descriptor FIFO depth
 
     //=========================================================================
     // Precision Mode Enumeration
@@ -122,14 +126,15 @@ package npu_pkg;
     } noc_flit_t;
 
     //=========================================================================
-    // DMA Descriptor
+    // DMA Descriptor (for DMA Engine)
     //=========================================================================
     typedef struct packed {
-        logic [DMA_ADDR_WIDTH-1:0]  src_addr;                   // Source address
-        logic [DMA_ADDR_WIDTH-1:0]  dst_addr;                   // Destination address
-        logic [15:0]                length;                     // Transfer length
-        logic                       direction;                  // 0: read, 1: write
-        logic                       valid;                      // Descriptor valid
+        logic [7:0]                  tag;        // Completion tag
+        logic                        direction;  // 0=DRAM→SRAM, 1=SRAM→DRAM
+        logic [AXI_ADDR_WIDTH-1:0]   dram_addr;  // External memory address
+        logic [SRAM_CTRL_ADDR_W-1:0] sram_addr;  // On-chip SRAM address
+        logic [23:0]                 length;     // Transfer length in bytes
+        logic                        last;       // Last descriptor in chain
     } dma_desc_t;
 
     //=========================================================================
