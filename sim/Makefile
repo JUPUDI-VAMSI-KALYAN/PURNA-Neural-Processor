@@ -299,6 +299,16 @@ sim_shakti_wrapper:
 		-o $(BUILD_DIR)/Vtb_shakti_wrapper
 	$(BUILD_DIR)/Vtb_shakti_wrapper
 
+.PHONY: sim_axi_interface
+sim_axi_interface:
+	@echo "Simulating AXI interface..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_axi_interface \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/control/axi_interface.sv \
+		$(TB_DIR)/unit/tb_axi_interface.sv \
+		-o $(BUILD_DIR)/Vtb_axi_interface
+	$(BUILD_DIR)/Vtb_axi_interface
+
 .PHONY: sim_npu_top
 sim_npu_top:
 	@echo "Simulating NPU top integration..."
@@ -361,6 +371,7 @@ help:
 	@echo "  make sim_lpddr5x - Simulate LPDDR5X controller"
 	@echo "  make sim_cmd_decoder - Simulate command decoder"
 	@echo "  make sim_shakti_wrapper - Simulate Shakti RISC-V wrapper"
+	@echo "  make sim_axi_interface - Simulate AXI interface"
 	@echo "  make sim_npu_top - Simulate NPU top integration"
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make clean       - Clean build artifacts"
