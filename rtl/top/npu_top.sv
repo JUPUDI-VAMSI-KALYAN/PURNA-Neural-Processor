@@ -124,6 +124,19 @@ module npu_top
     logic [31:0]               cfg_dma_src_addr;
     logic [31:0]               cfg_dma_dst_addr;
 
+    // Per-tile streaming interfaces
+    logic [NUM_TILES-1:0]                        tile_weight_valid;
+    logic [NUM_TILES-1:0]                        tile_weight_ready;
+    logic [NUM_TILES-1:0][TILE_SIZE-1:0][7:0]    tile_weight_row;
+
+    logic [NUM_TILES-1:0]                        tile_act_valid;
+    logic [NUM_TILES-1:0]                        tile_act_ready;
+    logic [NUM_TILES-1:0][TILE_SIZE-1:0][7:0]    tile_act_row;
+
+    logic [NUM_TILES-1:0]                        tile_result_valid;
+    logic [NUM_TILES-1:0]                        tile_result_ready;
+    logic [NUM_TILES-1:0][TILE_SIZE-1:0][7:0]    tile_result_row;
+
     // DMA signals
     logic                      dma_desc_valid;
     dma_desc_t                 dma_desc;
@@ -307,47 +320,52 @@ module npu_top
     );
 
     //=========================================================================
-    // Compute Tiles (Stub Implementation)
+    // Compute Tiles (Real Implementation)
     //=========================================================================
-    // NOTE: Full npu_tile wrapper not yet implemented
-    // Using simplified stub that responds to start/done handshake
-
     genvar t;
     generate
         for (t = 0; t < NUM_TILES; t++) begin : gen_tiles
-            logic tile_busy;
-            logic [7:0] tile_cycle_count;
+            npu_tile #(
+                .TILE_SIZE  (TILE_SIZE),
+                .DATA_WIDTH (8),
+                .ACC_WIDTH  (32),
+                .SRAM_DEPTH (4096)
+            ) u_tile (
+                // Control
+                .clk                (clk),
+                .rst_n              (rst_n),
+                .op_mode            (tile_op_mode),
+                .op_start           (tile_start[t]),
+                .op_done            (tile_done[t]),
+                .op_busy            (tile_active[t]),
 
-            always_ff @(posedge clk or negedge rst_n) begin
-                if (!rst_n) begin
-                    tile_busy <= 1'b0;
-                    tile_done[t] <= 1'b0;
-                    tile_cycle_count <= '0;
-                end else begin
-                    // Start operation
-                    if (tile_start[t] && !tile_busy) begin
-                        tile_busy <= 1'b1;
-                        tile_done[t] <= 1'b0;
-                        tile_cycle_count <= '0;
-                    end
+                // Configuration (broadcast to all tiles)
+                .cfg_seq_len        (cfg_seq_len),
+                .cfg_head_dim       (cfg_head_dim),
+                .cfg_activation     (tile_activation),
+                .cfg_accumulate     (tile_accumulate),
 
-                    // Simulate operation (complete after 10 cycles)
-                    if (tile_busy) begin
-                        tile_cycle_count <= tile_cycle_count + 1;
-                        if (tile_cycle_count >= 8'd10) begin
-                            tile_busy <= 1'b0;
-                            tile_done[t] <= 1'b1;
-                        end
-                    end
+                // Weight input streaming
+                .weight_valid       (tile_weight_valid[t]),
+                .weight_row         (tile_weight_row[t]),
+                .weight_ready       (tile_weight_ready[t]),
 
-                    // Clear done flag
-                    if (!tile_busy && tile_done[t]) begin
-                        tile_done[t] <= 1'b1;  // Hold done high
-                    end
-                end
-            end
+                // Activation input streaming
+                .act_valid          (tile_act_valid[t]),
+                .act_row            (tile_act_row[t]),
+                .act_ready          (tile_act_ready[t]),
 
-            assign tile_active[t] = tile_busy;
+                // Result output streaming
+                .result_valid       (tile_result_valid[t]),
+                .result_row         (tile_result_row[t]),
+                .result_ready       (tile_result_ready[t]),
+
+                // Accumulator interface (tie off for now)
+                .accum_write_en     (1'b0),
+                .accum_addr         (12'h0),
+                .accum_wdata        ('0),
+                .accum_rdata        ()  // Leave unconnected
+            );
         end
     endgenerate
 
@@ -518,21 +536,48 @@ module npu_top
     assign npu_done = &tile_done && !dma_busy;
 
     //=========================================================================
+    // Tile Memory Interface Logic
+    //=========================================================================
+    // NOTE: Simplified memory interface for initial integration
+    // TODO: Add proper address generation and weight/activation mode switching
+
+    // Tile 0: Connect to SRAM T0 port (read-only)
+    // Simplified: Use weight_ready as request signal, tie to read data
+    assign sram_t0_req = tile_weight_ready[0] | tile_act_ready[0];
+    assign sram_t0_addr = 20'h00000;  // TODO: Add proper address generation
+
+    // Route SRAM data to both weight and activation (mux based on operation mode)
+    assign tile_weight_valid[0] = sram_t0_valid & (tile_op_mode == OP_MATMUL);
+    assign tile_act_valid[0] = sram_t0_valid & (tile_op_mode != OP_MATMUL);
+    assign tile_weight_row[0] = sram_t0_rdata[511:0];
+    assign tile_act_row[0] = sram_t0_rdata[511:0];
+
+    // Tile 1: Connect to SRAM T1 port (read-write, using read-only for now)
+    assign sram_t1_req = tile_weight_ready[1] | tile_act_ready[1];
+    assign sram_t1_wen = 1'b0;  // Read-only for now
+    assign sram_t1_addr = 20'h00000;  // TODO: Add proper address generation
+    assign sram_t1_wdata = '0;
+
+    assign tile_weight_valid[1] = sram_t1_valid & (tile_op_mode == OP_MATMUL);
+    assign tile_act_valid[1] = sram_t1_valid & (tile_op_mode != OP_MATMUL);
+    assign tile_weight_row[1] = sram_t1_rdata[511:0];
+    assign tile_act_row[1] = sram_t1_rdata[511:0];
+
+    // Tiles 2-3: Stubbed (no SRAM ports available)
+    assign tile_weight_valid[3:2] = 2'b00;
+    assign tile_act_valid[3:2] = 2'b00;
+    assign tile_weight_row[3:2] = '0;
+    assign tile_act_row[3:2] = '0;
+
+    // Result outputs: Sink all results for now (no output staging yet)
+    assign tile_result_ready = {NUM_TILES{1'b1}};
+
+    //=========================================================================
     // Tie-offs for unused KV cache signals
     //=========================================================================
     assign new_seq = 1'b0;
     assign new_token = 1'b0;
     assign current_head = 4'b0;
     assign query_pos = 16'b0;
-
-    //=========================================================================
-    // Tie-offs for unused SRAM signals
-    //=========================================================================
-    assign sram_t0_req = 1'b0;
-    assign sram_t0_addr = '0;
-    assign sram_t1_req = 1'b0;
-    assign sram_t1_wen = 1'b0;
-    assign sram_t1_addr = '0;
-    assign sram_t1_wdata = '0;
 
 endmodule
