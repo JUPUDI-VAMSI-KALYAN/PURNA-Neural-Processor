@@ -57,6 +57,7 @@ INTERCONNECT_FILES := \
 
 CONTROL_FILES := \
     $(RTL_DIR)/control/cmd_decoder.sv \
+    $(RTL_DIR)/control/shakti_wrapper.sv \
     $(RTL_DIR)/control/layer_sequencer.sv \
     $(RTL_DIR)/control/tile_coordinator.sv
 
@@ -288,6 +289,16 @@ sim_cmd_decoder:
 		-o $(BUILD_DIR)/Vtb_cmd_decoder
 	$(BUILD_DIR)/Vtb_cmd_decoder
 
+.PHONY: sim_shakti_wrapper
+sim_shakti_wrapper:
+	@echo "Simulating Shakti wrapper..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_shakti_wrapper \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/control/shakti_wrapper.sv \
+		$(TB_DIR)/unit/tb_shakti_wrapper.sv \
+		-o $(BUILD_DIR)/Vtb_shakti_wrapper
+	$(BUILD_DIR)/Vtb_shakti_wrapper
+
 .PHONY: sim_npu_tile
 sim_npu_tile:
 	@echo "Simulating NPU tile integration..."
@@ -338,6 +349,7 @@ help:
 	@echo "  make sim_kv_cache - Simulate KV cache manager"
 	@echo "  make sim_lpddr5x - Simulate LPDDR5X controller"
 	@echo "  make sim_cmd_decoder - Simulate command decoder"
+	@echo "  make sim_shakti_wrapper - Simulate Shakti RISC-V wrapper"
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
