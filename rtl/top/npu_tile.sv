@@ -1,7 +1,15 @@
 //-----------------------------------------------------------------------------
 // File: npu_tile.sv
-// Description: Single NPU Tile (Phase 1 Target)
-//              Complete tile with compute, memory, and control
+// Description: Single NPU Tile - Complete Inference Datapath
+//              Integrates compute tile with all post-processing units
+//
+//              Operation Modes:
+//              - MODE_MATMUL:    Q×K or Attn×V matrix multiply
+//              - MODE_SOFTMAX:   Online softmax on attention scores
+//              - MODE_RMSNORM:   RMSNorm normalization
+//              - MODE_ACTIVATION: GELU/SiLU activation
+//              - MODE_RESIDUAL:  Residual add
+//
 // Author: ThinkArc
 // Date: 2026-01
 //-----------------------------------------------------------------------------
@@ -9,135 +17,757 @@
 module npu_tile
     import npu_pkg::*;
 #(
-    parameter int TILE_ID = 0                               // Tile identifier
+    parameter int TILE_SIZE  = 64,
+    parameter int DATA_WIDTH = 8,
+    parameter int ACC_WIDTH  = 32,
+    parameter int SRAM_DEPTH = 4096    // Per-tile accumulator SRAM
 )(
     input  logic                        clk,
     input  logic                        rst_n,
 
     //-------------------------------------------------------------------------
-    // Host/CPU Configuration Interface (APB-like)
+    // Control Interface
     //-------------------------------------------------------------------------
-    input  logic [31:0]                 cfg_addr,           // Configuration address
-    input  logic [31:0]                 cfg_wdata,          // Configuration write data
-    output logic [31:0]                 cfg_rdata,          // Configuration read data
-    input  logic                        cfg_we,             // Write enable
-    input  logic                        cfg_re,             // Read enable
-    output logic                        cfg_ready,          // Ready signal
+    input  logic [2:0]                  op_mode,          // Operation mode
+    input  logic                        op_start,         // Start operation
+    output logic                        op_done,          // Operation complete
+    output logic                        op_busy,          // Busy flag
 
     //-------------------------------------------------------------------------
-    // External Memory Interface (to LPDDR5X controller)
+    // Configuration
     //-------------------------------------------------------------------------
-    output logic [DMA_ADDR_WIDTH-1:0]   mem_addr,
-    output logic [DMA_DATA_WIDTH-1:0]   mem_wdata,
-    input  logic [DMA_DATA_WIDTH-1:0]   mem_rdata,
-    output logic                        mem_we,
-    output logic                        mem_re,
-    output logic [7:0]                  mem_burst_len,
-    input  logic                        mem_ready,
-    input  logic                        mem_rvalid,
+    input  logic [15:0]                 cfg_seq_len,      // Sequence length
+    input  logic [15:0]                 cfg_head_dim,     // Head dimension (64)
+    input  logic [1:0]                  cfg_activation,   // 0=GELU, 1=SiLU, 2=ReLU
+    input  logic                        cfg_accumulate,   // Accumulate with previous
 
     //-------------------------------------------------------------------------
-    // NoC Interface (for multi-tile, active in Phase 2)
+    // Weight Input (from weight SRAM)
     //-------------------------------------------------------------------------
-    input  noc_flit_t                   noc_in,
-    input  logic                        noc_in_valid,
-    output logic                        noc_in_ready,
-
-    output noc_flit_t                   noc_out,
-    output logic                        noc_out_valid,
-    input  logic                        noc_out_ready,
+    input  logic                        weight_valid,
+    input  logic [TILE_SIZE-1:0][DATA_WIDTH-1:0] weight_row,
+    output logic                        weight_ready,
 
     //-------------------------------------------------------------------------
-    // Interrupt Interface
+    // Activation Input (from activation SRAM)
     //-------------------------------------------------------------------------
-    output logic                        irq_done,           // Operation complete
-    output logic                        irq_error,          // Error occurred
+    input  logic                        act_valid,
+    input  logic [TILE_SIZE-1:0][DATA_WIDTH-1:0] act_row,
+    output logic                        act_ready,
 
     //-------------------------------------------------------------------------
-    // Debug Interface
+    // Result Output
     //-------------------------------------------------------------------------
-    output logic [31:0]                 debug_status,       // Debug status register
-    output logic [31:0]                 debug_pc            // Debug program counter
+    output logic                        result_valid,
+    output logic [TILE_SIZE-1:0][DATA_WIDTH-1:0] result_row,
+    input  logic                        result_ready,
+
+    //-------------------------------------------------------------------------
+    // Accumulator Buffer Access (for residual connections)
+    //-------------------------------------------------------------------------
+    input  logic                        accum_write_en,
+    input  logic [11:0]                 accum_addr,
+    input  logic [TILE_SIZE-1:0][ACC_WIDTH-1:0] accum_wdata,
+    output logic [TILE_SIZE-1:0][ACC_WIDTH-1:0] accum_rdata
 );
+
+    //=========================================================================
+    // Local Parameters
+    //=========================================================================
+    localparam int ADDR_WIDTH = $clog2(SRAM_DEPTH);
+
+    // Operation modes
+    localparam logic [2:0] MODE_MATMUL     = 3'b000;
+    localparam logic [2:0] MODE_SOFTMAX    = 3'b001;
+    localparam logic [2:0] MODE_RMSNORM    = 3'b010;
+    localparam logic [2:0] MODE_ACTIVATION = 3'b011;
+    localparam logic [2:0] MODE_RESIDUAL   = 3'b100;
+
+    //=========================================================================
+    // FSM States
+    //=========================================================================
+    typedef enum logic [2:0] {
+        S_IDLE,
+        S_COMPUTE,
+        S_POSTPROC,
+        S_OUTPUT,
+        S_DONE
+    } state_t;
+
+    state_t state, next_state;
 
     //=========================================================================
     // Internal Signals
     //=========================================================================
 
-    // Configuration registers
-    tile_config_t tile_config;
-    logic         start_op;
-
     // Compute tile signals
-    logic compute_busy, compute_done;
+    logic compute_start, compute_done, compute_valid;
+    logic [TILE_SIZE-1:0][ACC_WIDTH-1:0] compute_result;
+    logic compute_accumulate;
 
-    // DMA signals
-    dma_desc_t dma_desc;
-    logic dma_desc_valid, dma_desc_ready;
-    logic dma_busy, dma_done;
+    // Softmax path signals (with adapters)
+    logic softmax_enable, softmax_start, softmax_done;
 
-    // Sequencer signals
-    logic seq_idle, seq_done;
+    // Vec-to-stream for softmax input
+    logic v2s_softmax_vec_valid, v2s_softmax_vec_ready, v2s_softmax_vec_last;
+    logic [TILE_SIZE-1:0][ACC_WIDTH-1:0] v2s_softmax_vec_data;
+    logic v2s_softmax_stream_valid, v2s_softmax_stream_ready, v2s_softmax_stream_last;
+    logic [ACC_WIDTH-1:0] v2s_softmax_stream_data;
+
+    // Softmax core signals
+    logic softmax_out_valid;
+    logic [15:0] softmax_out_data;  // Q4.12 scalar output
+
+    // Stream-to-vec for softmax output
+    logic s2v_softmax_vec_valid, s2v_softmax_vec_ready, s2v_softmax_vec_last;
+    logic [TILE_SIZE-1:0][15:0] s2v_softmax_vec_data;
+
+    // RMSNorm path signals (with adapters and requant)
+    logic rmsnorm_enable, rmsnorm_start, rmsnorm_done;
+
+    // Requantization for rmsnorm input
+    logic [TILE_SIZE-1:0] requant_rmsnorm_valid;
+    logic [TILE_SIZE-1:0][DATA_WIDTH-1:0] requant_rmsnorm_data;
+
+    // Vec-to-stream for rmsnorm input
+    logic v2s_rmsnorm_vec_valid, v2s_rmsnorm_vec_ready, v2s_rmsnorm_vec_last;
+    logic [TILE_SIZE-1:0][DATA_WIDTH-1:0] v2s_rmsnorm_vec_data;
+    logic v2s_rmsnorm_stream_valid, v2s_rmsnorm_stream_ready, v2s_rmsnorm_stream_last;
+    logic [DATA_WIDTH-1:0] v2s_rmsnorm_stream_data;
+
+    // RMSNorm core signals
+    logic rmsnorm_out_valid;
+    logic [DATA_WIDTH-1:0] rmsnorm_out_data;  // Scalar output
+
+    // Stream-to-vec for rmsnorm output
+    logic s2v_rmsnorm_vec_valid, s2v_rmsnorm_vec_ready, s2v_rmsnorm_vec_last;
+    logic [TILE_SIZE-1:0][DATA_WIDTH-1:0] s2v_rmsnorm_vec_data;
+
+    // Activation LUT signals
+    logic activation_enable;
+    logic activation_in_valid [TILE_SIZE-1:0];
+    logic signed [15:0] activation_in_data [TILE_SIZE-1:0];  // Q8.8 format
+    logic activation_out_valid [TILE_SIZE-1:0];
+    logic signed [15:0] activation_out_data [TILE_SIZE-1:0];
+
+    // Requantization signals
+    logic requant_enable;
+    logic requant_in_valid [TILE_SIZE-1:0];
+    logic [5:0] requant_in_channel [TILE_SIZE-1:0];
+    logic signed [ACC_WIDTH-1:0] requant_in_data [TILE_SIZE-1:0];
+    logic requant_out_valid [TILE_SIZE-1:0];
+    logic signed [DATA_WIDTH-1:0] requant_out_data_int8 [TILE_SIZE-1:0];
+
+    // Postprocessing control
+    logic postproc_done;
+    logic [15:0] proc_counter;  // Counter for processing elements
+
+    // Reduction signals for checking all valid
+    logic all_activation_valid, all_requant_valid;
+
+    // Output buffer
+    logic [TILE_SIZE-1:0][DATA_WIDTH-1:0] output_buffer;
+    logic output_buffer_valid;
 
     //=========================================================================
-    // Submodule Instances
+    // Accumulator Buffer (for residual connections)
     //=========================================================================
+    logic [TILE_SIZE-1:0][ACC_WIDTH-1:0] accum_buffer [SRAM_DEPTH-1:0];
 
-    // TODO: Instantiate layer_sequencer
-    // layer_sequencer u_sequencer (...);
-
-    // TODO: Instantiate dma_engine
-    // dma_engine u_dma (...);
-
-    // TODO: Instantiate compute_tile
-    // compute_tile #(.TILE_ID(TILE_ID)) u_compute (...);
-
-    // TODO: Instantiate weight_buffer
-    // weight_buffer u_weight_buf (...);
-
-    // TODO: Instantiate activation_buffer
-    // activation_buffer u_act_buf (...);
-
-    // TODO: Instantiate kv_cache (optional for Phase 1)
-    // kv_cache u_kv_cache (...);
+    always_ff @(posedge clk) begin
+        if (accum_write_en) begin
+            accum_buffer[accum_addr] <= accum_wdata;
+        end
+        accum_rdata <= accum_buffer[accum_addr];
+    end
 
     //=========================================================================
-    // Implementation
+    // Buffer Write Logic: Convert streaming interface to buffer writes
+    //=========================================================================
+    logic [11:0] weight_wr_count, act_wr_count;
+
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            weight_wr_count <= '0;
+            act_wr_count <= '0;
+        end else begin
+            if (compute_start) begin
+                weight_wr_count <= '0;
+                act_wr_count <= '0;
+            end else begin
+                if (weight_valid && weight_ready) begin
+                    weight_wr_count <= weight_wr_count + 1;
+                end
+                if (act_valid && act_ready) begin
+                    act_wr_count <= act_wr_count + 1;
+                end
+            end
+        end
+    end
+
+    // Ready when not at max capacity
+    assign weight_ready = (weight_wr_count < 12'd64);
+    assign act_ready = (act_wr_count < 12'd64);
+
+    // Reduction logic for checking all valid signals
+    always_comb begin
+        all_activation_valid = 1'b1;
+        all_requant_valid = 1'b1;
+        for (int j = 0; j < TILE_SIZE; j++) begin
+            all_activation_valid = all_activation_valid && activation_out_valid[j];
+            all_requant_valid = all_requant_valid && requant_out_valid[j];
+        end
+    end
+
+    //=========================================================================
+    // Module Instantiation: Compute Tile
+    //=========================================================================
+    compute_tile #(
+        .ARRAY_SIZE(TILE_SIZE)
+    ) u_compute (
+        .clk(clk),
+        .rst_n(rst_n),
+        .start(compute_start),
+        .precision_mode(PREC_INT8),
+        .matrix_m(cfg_head_dim),
+        .matrix_k(cfg_head_dim),
+        .matrix_n(cfg_head_dim),
+        .busy(),
+        .done(compute_done),
+        .weight_wr_en(weight_valid),
+        .weight_wr_addr(weight_wr_count),
+        .weight_wr_data(weight_row),
+        .act_wr_en(act_valid),
+        .act_wr_addr(act_wr_count),
+        .act_wr_data(act_row),
+        .result_valid(compute_valid),
+        .result_data(compute_result),
+        .result_ready(1'b1),
+        .psum_in('0),
+        .psum_in_valid(1'b0),
+        .psum_out(),
+        .psum_out_valid()
+    );
+
+    //=========================================================================
+    // Softmax Path: Vec-to-Stream → Softmax → Stream-to-Vec
     //=========================================================================
 
-    // TODO: Configuration register file
-    // - Parse APB-like writes to configuration registers
-    // - Expose status via reads
+    // Vec-to-Stream adapter for softmax input
+    vec_to_stream #(
+        .VECTOR_LEN(TILE_SIZE),
+        .DATA_WIDTH(ACC_WIDTH)
+    ) u_v2s_softmax (
+        .clk(clk),
+        .rst_n(rst_n),
+        .vec_valid(v2s_softmax_vec_valid),
+        .vec_data(v2s_softmax_vec_data),
+        .vec_last(v2s_softmax_vec_last),
+        .vec_ready(v2s_softmax_vec_ready),
+        .stream_valid(v2s_softmax_stream_valid),
+        .stream_data(v2s_softmax_stream_data),
+        .stream_last(v2s_softmax_stream_last),
+        .stream_ready(v2s_softmax_stream_ready)
+    );
 
-    // TODO: Control flow
-    // - Host writes configuration
-    // - Host triggers start
-    // - Sequencer orchestrates operation
-    // - Interrupt on completion
+    // Online Softmax (single scalar instance)
+    online_softmax #(
+        .SCORE_WIDTH(ACC_WIDTH),
+        .PROB_WIDTH(16),
+        .MAX_SEQ_LEN(256),
+        .FRAC_BITS(12)
+    ) u_softmax (
+        .clk(clk),
+        .rst_n(rst_n),
+        .start(softmax_start),
+        .score_valid(v2s_softmax_stream_valid),
+        .seq_done(v2s_softmax_stream_last),  // Use seq_done instead of score_last
+        .score_in(v2s_softmax_stream_data),
+        .prob_valid(softmax_out_valid),
+        .prob_out(softmax_out_data),
+        .busy(),
+        .ready(v2s_softmax_stream_ready)
+    );
 
-    // TODO: Memory interface arbitration
-    // - DMA read/write to external memory
-    // - Handle outstanding transactions
-
-    // TODO: NoC interface (stub for Phase 1)
-    // - Accept/generate NoC flits for multi-tile
+    // Stream-to-Vec adapter for softmax output
+    stream_to_vec #(
+        .VECTOR_LEN(TILE_SIZE),
+        .DATA_WIDTH(16)
+    ) u_s2v_softmax (
+        .clk(clk),
+        .rst_n(rst_n),
+        .stream_valid(softmax_out_valid),
+        .stream_data(softmax_out_data),
+        .stream_last(v2s_softmax_stream_last),  // Pass through last flag
+        .stream_ready(s2v_softmax_vec_ready),
+        .vec_valid(s2v_softmax_vec_valid),
+        .vec_data(s2v_softmax_vec_data),
+        .vec_last(s2v_softmax_vec_last),
+        .vec_ready(1'b1)  // Always ready to accept
+    );
 
     //=========================================================================
-    // Placeholder (remove after implementation)
+    // RMSNorm Path: Requant → Vec-to-Stream → RMSNorm → Stream-to-Vec
     //=========================================================================
-    assign cfg_rdata     = '0;
-    assign cfg_ready     = 1'b1;
-    assign mem_addr      = '0;
-    assign mem_wdata     = '0;
-    assign mem_we        = 1'b0;
-    assign mem_re        = 1'b0;
-    assign mem_burst_len = '0;
-    assign noc_in_ready  = 1'b1;
-    assign noc_out       = '0;
-    assign noc_out_valid = 1'b0;
-    assign irq_done      = 1'b0;
-    assign irq_error     = 1'b0;
-    assign debug_status  = '0;
-    assign debug_pc      = '0;
+
+    // Requantization for rmsnorm input (parallel instances)
+    genvar i;
+    generate
+        for (i = 0; i < TILE_SIZE; i++) begin : gen_requant_rmsnorm
+            requant #(
+                .IN_WIDTH(ACC_WIDTH),
+                .OUT_WIDTH_INT8(DATA_WIDTH),
+                .OUT_WIDTH_INT4(4),
+                .SCALE_WIDTH(16),
+                .NUM_CHANNELS(64)
+            ) u_requant_rmsnorm (
+                .clk(clk),
+                .rst_n(rst_n),
+                .out_precision(PREC_INT8),
+                .enable(rmsnorm_enable),
+                .scale_wr_en(1'b0),
+                .scale_wr_addr('0),
+                .scale_wr_data('0),
+                .in_valid(compute_valid && (op_mode == MODE_RMSNORM)),
+                .in_channel(6'd0 + i[5:0]),
+                .in_data(compute_result[i]),
+                .out_valid(requant_rmsnorm_valid[i]),
+                .out_data_int8(requant_rmsnorm_data[i]),
+                .out_data_int4(),
+                .overflow_flag(),
+                .ready()
+            );
+        end
+    endgenerate
+
+    // Collect requant outputs to vector and drive vec-to-stream adapter
+    logic all_requant_rmsnorm_valid;
+    always_comb begin
+        all_requant_rmsnorm_valid = 1'b1;
+        for (int j = 0; j < TILE_SIZE; j++) begin
+            all_requant_rmsnorm_valid = all_requant_rmsnorm_valid && requant_rmsnorm_valid[j];
+            v2s_rmsnorm_vec_data[j] = requant_rmsnorm_data[j];
+        end
+    end
+
+    // Vec-to-Stream adapter for rmsnorm input
+    vec_to_stream #(
+        .VECTOR_LEN(TILE_SIZE),
+        .DATA_WIDTH(DATA_WIDTH)
+    ) u_v2s_rmsnorm (
+        .clk(clk),
+        .rst_n(rst_n),
+        .vec_valid(v2s_rmsnorm_vec_valid),
+        .vec_data(v2s_rmsnorm_vec_data),
+        .vec_last(v2s_rmsnorm_vec_last),
+        .vec_ready(v2s_rmsnorm_vec_ready),
+        .stream_valid(v2s_rmsnorm_stream_valid),
+        .stream_data(v2s_rmsnorm_stream_data),
+        .stream_last(v2s_rmsnorm_stream_last),
+        .stream_ready(v2s_rmsnorm_stream_ready)
+    );
+
+    // RMSNorm (single scalar instance)
+    rmsnorm #(
+        .INPUT_WIDTH(DATA_WIDTH),
+        .OUTPUT_WIDTH(DATA_WIDTH),
+        .GAMMA_WIDTH(16),
+        .ACC_WIDTH_INT(ACC_WIDTH),
+        .RSQRT_LUT_DEPTH(256),
+        .HIDDEN_DIM(TILE_SIZE),
+        .FRAC_BITS(12)
+    ) u_rmsnorm (
+        .clk(clk),
+        .rst_n(rst_n),
+        .start(rmsnorm_start),
+        .dim_size($clog2(TILE_SIZE)'(TILE_SIZE)),  // Full tile size (64) = 6'd64
+        .x_in(v2s_rmsnorm_stream_data),
+        .x_valid(v2s_rmsnorm_stream_valid),
+        .x_last(v2s_rmsnorm_stream_last),
+        .x_ready(v2s_rmsnorm_stream_ready),
+        .gamma_wr_en(1'b0),  // Pre-loaded gamma values
+        .gamma_wr_addr('0),
+        .gamma_wr_data('0),
+        .y_out(rmsnorm_out_data),
+        .y_valid(rmsnorm_out_valid),
+        .busy(),
+        .ready(),
+        .done(rmsnorm_done)
+    );
+
+    // Stream-to-Vec adapter for rmsnorm output
+    stream_to_vec #(
+        .VECTOR_LEN(TILE_SIZE),
+        .DATA_WIDTH(DATA_WIDTH)
+    ) u_s2v_rmsnorm (
+        .clk(clk),
+        .rst_n(rst_n),
+        .stream_valid(rmsnorm_out_valid),
+        .stream_data(rmsnorm_out_data),
+        .stream_last(v2s_rmsnorm_stream_last),  // Pass through last flag
+        .stream_ready(s2v_rmsnorm_vec_ready),
+        .vec_valid(s2v_rmsnorm_vec_valid),
+        .vec_data(s2v_rmsnorm_vec_data),
+        .vec_last(s2v_rmsnorm_vec_last),
+        .vec_ready(1'b1)  // Always ready to accept
+    );
+
+    //=========================================================================
+    // Module Instantiation: Activation LUT (parallel instances)
+    //=========================================================================
+    generate
+        for (i = 0; i < TILE_SIZE; i++) begin : gen_activation
+            activation_lut #(
+                .DATA_WIDTH(16),
+                .LUT_DEPTH(256),
+                .INTERP_BITS(4)
+            ) u_activation (
+                .clk(clk),
+                .rst_n(rst_n),
+                .func_sel(cfg_activation),
+                .enable(activation_enable),
+                .in_valid(activation_in_valid[i]),
+                .in_data(activation_in_data[i]),
+                .out_valid(activation_out_valid[i]),
+                .out_data(activation_out_data[i])
+            );
+        end
+    endgenerate
+
+    //=========================================================================
+    // Module Instantiation: Requantization (parallel instances)
+    //=========================================================================
+    generate
+        for (i = 0; i < TILE_SIZE; i++) begin : gen_requant
+            requant #(
+                .IN_WIDTH(ACC_WIDTH),
+                .OUT_WIDTH_INT8(DATA_WIDTH),
+                .OUT_WIDTH_INT4(4),
+                .SCALE_WIDTH(16),
+                .NUM_CHANNELS(64)
+            ) u_requant (
+                .clk(clk),
+                .rst_n(rst_n),
+                .out_precision(PREC_INT8),
+                .enable(requant_enable),
+                .scale_wr_en(1'b0),
+                .scale_wr_addr('0),
+                .scale_wr_data('0),
+                .in_valid(requant_in_valid[i]),
+                .in_channel(requant_in_channel[i]),
+                .in_data(requant_in_data[i]),
+                .out_valid(requant_out_valid[i]),
+                .out_data_int8(requant_out_data_int8[i]),
+                .out_data_int4(),
+                .overflow_flag(),
+                .ready()
+            );
+        end
+    endgenerate
+
+    //=========================================================================
+    // FSM: State Register
+    //=========================================================================
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            state <= S_IDLE;
+        end else begin
+            state <= next_state;
+        end
+    end
+
+    //=========================================================================
+    // FSM: Next State Logic
+    //=========================================================================
+    always_comb begin
+        next_state = state;
+
+        case (state)
+            S_IDLE: begin
+                if (op_start) begin
+                    next_state = S_COMPUTE;
+                end
+            end
+
+            S_COMPUTE: begin
+                if (compute_done) begin
+                    // For matmul without post-processing, go directly to output
+                    if (op_mode == MODE_MATMUL) begin
+                        next_state = S_OUTPUT;
+                    end else begin
+                        next_state = S_POSTPROC;
+                    end
+                end
+            end
+
+            S_POSTPROC: begin
+                if (postproc_done) begin
+                    next_state = S_OUTPUT;
+                end
+            end
+
+            S_OUTPUT: begin
+                if (output_buffer_valid && result_ready) begin
+                    next_state = S_DONE;
+                end
+            end
+
+            S_DONE: begin
+                next_state = S_IDLE;
+            end
+
+            default: begin
+                next_state = S_IDLE;
+            end
+        endcase
+    end
+
+    //=========================================================================
+    // FSM: Output Logic
+    //=========================================================================
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            compute_start <= 1'b0;
+            compute_accumulate <= 1'b0;
+            softmax_enable <= 1'b0;
+            softmax_start <= 1'b0;
+            rmsnorm_enable <= 1'b0;
+            rmsnorm_start <= 1'b0;
+            activation_enable <= 1'b0;
+            requant_enable <= 1'b0;
+            op_busy <= 1'b0;
+            op_done <= 1'b0;
+            proc_counter <= '0;
+            postproc_done <= 1'b0;
+        end else begin
+            // Default assignments
+            compute_start <= 1'b0;
+            softmax_start <= 1'b0;
+            rmsnorm_start <= 1'b0;
+            op_done <= 1'b0;
+
+            case (state)
+                S_IDLE: begin
+                    op_busy <= 1'b0;
+                    proc_counter <= '0;
+                    postproc_done <= 1'b0;
+
+                    if (op_start) begin
+                        op_busy <= 1'b1;
+                    end
+                end
+
+                S_COMPUTE: begin
+                    op_busy <= 1'b1;
+
+                    if (next_state == S_COMPUTE && state == S_IDLE) begin
+                        // Start compute on transition
+                        compute_start <= 1'b1;
+                        compute_accumulate <= cfg_accumulate;
+                    end
+                end
+
+                S_POSTPROC: begin
+                    op_busy <= 1'b1;
+
+                    // Enable appropriate post-processing unit
+                    case (op_mode)
+                        MODE_SOFTMAX: begin
+                            softmax_enable <= 1'b1;
+                            if (next_state == S_POSTPROC && state == S_COMPUTE) begin
+                                softmax_start <= 1'b1;
+                            end
+                            // Softmax completes when stream-to-vec adapter outputs vector
+                            if (s2v_softmax_vec_valid && s2v_softmax_vec_last) begin
+                                postproc_done <= 1'b1;
+                            end
+                        end
+
+                        MODE_RMSNORM: begin
+                            rmsnorm_enable <= 1'b1;
+                            if (next_state == S_POSTPROC && state == S_COMPUTE) begin
+                                rmsnorm_start <= 1'b1;
+                            end
+                            // RMSNorm completes when stream-to-vec adapter outputs vector
+                            if (s2v_rmsnorm_vec_valid && s2v_rmsnorm_vec_last) begin
+                                postproc_done <= 1'b1;
+                            end
+                        end
+
+                        MODE_ACTIVATION: begin
+                            activation_enable <= 1'b1;
+                            requant_enable <= 1'b1;
+                            // Activation processes in parallel, done when all outputs valid
+                            if (all_activation_valid) begin
+                                postproc_done <= 1'b1;
+                            end
+                        end
+
+                        MODE_RESIDUAL: begin
+                            // Residual add path through requantization
+                            requant_enable <= 1'b1;
+                            if (all_requant_valid) begin
+                                postproc_done <= 1'b1;
+                            end
+                        end
+
+                        default: begin
+                            postproc_done <= 1'b1;
+                        end
+                    endcase
+                end
+
+                S_OUTPUT: begin
+                    op_busy <= 1'b1;
+                end
+
+                S_DONE: begin
+                    op_busy <= 1'b0;
+                    op_done <= 1'b1;
+                end
+
+                default: begin
+                    op_busy <= 1'b0;
+                end
+            endcase
+        end
+    end
+
+    //=========================================================================
+    // Datapath Routing: Adapter and Post-Processing Input
+    //=========================================================================
+    always_comb begin
+        // Default assignments for softmax path
+        v2s_softmax_vec_valid = 1'b0;
+        v2s_softmax_vec_data = compute_result;
+        v2s_softmax_vec_last = 1'b1;  // Single vector for now
+
+        // Default assignments for rmsnorm path
+        v2s_rmsnorm_vec_valid = 1'b0;
+        v2s_rmsnorm_vec_last = 1'b1;  // Single vector for now
+
+        // Default assignments for activation path
+        for (int j = 0; j < TILE_SIZE; j++) begin
+            activation_in_valid[j] = 1'b0;
+            activation_in_data[j] = '0;
+            requant_in_valid[j] = 1'b0;
+            requant_in_channel[j] = j[5:0];
+            requant_in_data[j] = '0;
+        end
+
+        if (state == S_POSTPROC) begin
+            case (op_mode)
+                MODE_SOFTMAX: begin
+                    // Drive vec-to-stream adapter for softmax directly from compute
+                    v2s_softmax_vec_valid = compute_valid;
+                    v2s_softmax_vec_data = compute_result;
+                end
+
+                MODE_RMSNORM: begin
+                    // Drive vec-to-stream adapter for rmsnorm after requant completes
+                    v2s_rmsnorm_vec_valid = all_requant_rmsnorm_valid;
+                end
+
+                MODE_ACTIVATION: begin
+                    // Direct vector path through requant and activation
+                    for (int j = 0; j < TILE_SIZE; j++) begin
+                        requant_in_valid[j] = compute_valid;
+                        requant_in_data[j] = compute_result[j];
+                    end
+                    // Connect requant output to activation input
+                    for (int j = 0; j < TILE_SIZE; j++) begin
+                        activation_in_valid[j] = requant_out_valid[j];
+                        // Sign-extend INT8 to Q8.8
+                        activation_in_data[j] = {{8{requant_out_data_int8[j][7]}}, requant_out_data_int8[j]};
+                    end
+                end
+
+                MODE_RESIDUAL: begin
+                    // Direct requantization path
+                    for (int j = 0; j < TILE_SIZE; j++) begin
+                        requant_in_valid[j] = compute_valid;
+                        requant_in_data[j] = compute_result[j];
+                    end
+                end
+
+                default: begin
+                    // No post-processing
+                end
+            endcase
+        end
+    end
+
+    //=========================================================================
+    // Datapath Routing: Output Selection
+    //=========================================================================
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            output_buffer <= '0;
+            output_buffer_valid <= 1'b0;
+        end else begin
+            output_buffer_valid <= 1'b0;
+
+            if (state == S_OUTPUT) begin
+                case (op_mode)
+                    MODE_MATMUL: begin
+                        // Direct output from compute (truncated to INT8)
+                        for (int j = 0; j < TILE_SIZE; j++) begin
+                            output_buffer[j] <= compute_result[j][DATA_WIDTH-1:0];
+                        end
+                        output_buffer_valid <= 1'b1;
+                    end
+
+                    MODE_SOFTMAX: begin
+                        // Output from stream-to-vec adapter (convert Q4.12 to INT8)
+                        if (s2v_softmax_vec_valid) begin
+                            for (int j = 0; j < TILE_SIZE; j++) begin
+                                output_buffer[j] <= s2v_softmax_vec_data[j][11:4];  // Take upper 8 bits
+                            end
+                            output_buffer_valid <= 1'b1;
+                        end
+                    end
+
+                    MODE_RMSNORM: begin
+                        // Output from stream-to-vec adapter
+                        if (s2v_rmsnorm_vec_valid) begin
+                            output_buffer <= s2v_rmsnorm_vec_data;
+                            output_buffer_valid <= 1'b1;
+                        end
+                    end
+
+                    MODE_ACTIVATION: begin
+                        // Output from activation LUT (convert Q8.8 to INT8)
+                        if (all_activation_valid) begin
+                            for (int j = 0; j < TILE_SIZE; j++) begin
+                                output_buffer[j] <= activation_out_data[j][15:8];  // Take integer part
+                            end
+                            output_buffer_valid <= 1'b1;
+                        end
+                    end
+
+                    MODE_RESIDUAL: begin
+                        // Output from requantization
+                        if (all_requant_valid) begin
+                            for (int j = 0; j < TILE_SIZE; j++) begin
+                                output_buffer[j] <= requant_out_data_int8[j];
+                            end
+                            output_buffer_valid <= 1'b1;
+                        end
+                    end
+
+                    default: begin
+                        output_buffer <= '0;
+                        output_buffer_valid <= 1'b0;
+                    end
+                endcase
+            end
+        end
+    end
+
+    //=========================================================================
+    // Output Assignment
+    //=========================================================================
+    assign result_valid = output_buffer_valid && (state == S_OUTPUT);
+    assign result_row = output_buffer;
 
 endmodule

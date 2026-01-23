@@ -238,7 +238,7 @@ sim_npu_tile:
 	@echo "Simulating NPU tile integration..."
 	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_npu_tile \
 		$(PKG_FILES) $(TB_COMMON_FILES) \
-		$(COMPUTE_FILES) $(POSTPROC_FILES) \
+		$(COMPUTE_FILES) $(POSTPROC_FILES) $(COMMON_FILES) \
 		$(RTL_DIR)/top/npu_tile.sv \
 		$(TB_DIR)/integration/tb_npu_tile.sv \
 		-o $(BUILD_DIR)/Vtb_npu_tile
