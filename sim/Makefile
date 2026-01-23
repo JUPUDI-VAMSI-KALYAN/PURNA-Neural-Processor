@@ -75,7 +75,7 @@ TB_COMMON_FILES := \
     $(TB_DIR)/common/clk_rst_gen.sv
 
 ALL_RTL := $(PKG_FILES) $(COMPUTE_FILES) $(MEMORY_FILES) $(POSTPROC_FILES) \
-           $(INTERCONNECT_FILES) $(CONTROL_FILES) $(TOP_FILES)
+           $(COMMON_FILES) $(INTERCONNECT_FILES) $(CONTROL_FILES) $(TOP_FILES)
 
 #------------------------------------------------------------------------------
 # Default target

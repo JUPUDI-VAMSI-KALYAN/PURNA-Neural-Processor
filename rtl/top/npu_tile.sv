@@ -181,6 +181,7 @@ module npu_tile
     // Output buffer
     logic [TILE_SIZE-1:0][DATA_WIDTH-1:0] output_buffer;
     logic output_buffer_valid;
+    logic [11:0] output_row_count;  // Counter for streaming multiple rows (0-63)
 
     //=========================================================================
     // Accumulator Buffer (for residual connections)
@@ -215,6 +216,21 @@ module npu_tile
                 if (act_valid && act_ready) begin
                     act_wr_count <= act_wr_count + 1;
                 end
+            end
+        end
+    end
+
+    // Output row counter - tracks how many rows have been output
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            output_row_count <= '0;
+        end else begin
+            // Reset counter when entering OUTPUT state
+            if (next_state == S_OUTPUT && state != S_OUTPUT) begin
+                output_row_count <= '0;
+            end else if (state == S_OUTPUT && output_buffer_valid && result_ready) begin
+                // Increment after each successful handshake
+                output_row_count <= output_row_count + 1;
             end
         end
     end
@@ -528,7 +544,12 @@ module npu_tile
             end
 
             S_OUTPUT: begin
-                if (output_buffer_valid && result_ready) begin
+                // For MATMUL: output all 64 rows
+                // For others: output 1 row
+                logic [11:0] total_rows;
+                total_rows = (op_mode == MODE_MATMUL) ? 12'd64 : 12'd1;
+
+                if (output_row_count >= total_rows) begin
                     next_state = S_DONE;
                 end
             end
@@ -741,8 +762,9 @@ module npu_tile
             if (state == S_OUTPUT) begin
                 case (op_mode)
                     MODE_MATMUL: begin
-                        // Direct output from compute (truncated to INT8)
-                        if (!output_buffer_valid) begin
+                        // Stream output rows from compute (truncated to INT8)
+                        // Capture new row when compute_valid asserts and buffer is available
+                        if (compute_valid && !output_buffer_valid) begin
                             for (int j = 0; j < TILE_SIZE; j++) begin
                                 output_buffer[j] <= compute_result[j][DATA_WIDTH-1:0];
                             end

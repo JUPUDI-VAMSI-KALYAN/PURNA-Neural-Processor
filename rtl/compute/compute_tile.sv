@@ -339,8 +339,10 @@ module compute_tile
             end
 
             LOAD_WEIGHTS: begin
-                array_load_weight = 1'b1;
-                array_weight_valid = 1'b1;
+                if (weight_load_cnt < WEIGHT_LOAD_CYCLES[$bits(weight_load_cnt)-1:0]) begin
+                    array_load_weight = 1'b1;
+                    array_weight_valid = 1'b1;
+                end
             end
 
             STREAM_ACT: begin

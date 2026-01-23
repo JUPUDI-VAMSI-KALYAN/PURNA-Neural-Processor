@@ -69,6 +69,7 @@ module systolic_array
     // PE interconnect: horizontal weight flow
     logic [DATA_WIDTH_INT8-1:0] weight_h [ARRAY_SIZE][ARRAY_SIZE];
 
+
     // PE interconnect: horizontal activation flow
     logic [DATA_WIDTH_INT8-1:0] act_h [ARRAY_SIZE][ARRAY_SIZE];
 
@@ -221,10 +222,34 @@ module systolic_array
     // Results come from bottom row of the array
     //=========================================================================
 
+    //=========================================================================
+    // Output Connections with Deskewing
+    // Col 0 arrives earliest (needs max delay). Col N-1 arrives last (no delay).
+    // Delay for Col j = (ARRAY_SIZE - 1) - j
+    //=========================================================================
+    logic [ACC_WIDTH-1:0] deskew_reg [ARRAY_SIZE][ARRAY_SIZE]; // Sparse array usage
+
     genvar out_col;
     generate
         for (out_col = 0; out_col < ARRAY_SIZE; out_col++) begin : gen_output
-            assign result_out[out_col] = psum_v[ARRAY_SIZE][out_col];
+            localparam int DELAY = ARRAY_SIZE - 1 - out_col;
+
+            if (DELAY == 0) begin
+                assign result_out[out_col] = psum_v[ARRAY_SIZE][out_col];
+            end else begin
+                always_ff @(posedge clk or negedge rst_n) begin
+                    if (!rst_n) begin
+                        for (int k = 0; k < DELAY; k++) deskew_reg[out_col][k] <= '0;
+                    end else if (enable) begin
+                        deskew_reg[out_col][0] <= psum_v[ARRAY_SIZE][out_col];
+                        for (int k = 1; k < DELAY; k++) begin
+                            deskew_reg[out_col][k] <= deskew_reg[out_col][k-1];
+                        end
+                    end
+                end
+                assign result_out[out_col] = deskew_reg[out_col][DELAY-1];
+            end
+
         end
     endgenerate
 
