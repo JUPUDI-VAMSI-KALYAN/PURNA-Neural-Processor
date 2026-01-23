@@ -241,6 +241,10 @@ module tb_multi_tile
             $display("    Tile 0: state=%0d, compute_done=%b, weight_wr_count=%0d, act_wr_count=%0d",
                      gen_tiles[0].u_tile.state, gen_tiles[0].u_tile.compute_done,
                      gen_tiles[0].u_tile.weight_wr_count, gen_tiles[0].u_tile.act_wr_count);
+            $display("           compute_tile state=%0d, busy=%b, result_valid=%b",
+                     gen_tiles[0].u_tile.u_compute.state,
+                     gen_tiles[0].u_tile.u_compute.busy,
+                     gen_tiles[0].u_tile.u_compute.result_valid);
             $display("    Tile 1: state=%0d, compute_done=%b, weight_wr_count=%0d, act_wr_count=%0d",
                      gen_tiles[1].u_tile.state, gen_tiles[1].u_tile.compute_done,
                      gen_tiles[1].u_tile.weight_wr_count, gen_tiles[1].u_tile.act_wr_count);

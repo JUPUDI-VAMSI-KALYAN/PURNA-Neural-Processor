@@ -76,12 +76,13 @@ module npu_tile
     //=========================================================================
     localparam int ADDR_WIDTH = $clog2(SRAM_DEPTH);
 
-    // Operation modes
-    localparam logic [2:0] MODE_MATMUL     = 3'b000;
-    localparam logic [2:0] MODE_SOFTMAX    = 3'b001;
-    localparam logic [2:0] MODE_RMSNORM    = 3'b010;
-    localparam logic [2:0] MODE_ACTIVATION = 3'b011;
-    localparam logic [2:0] MODE_RESIDUAL   = 3'b100;
+    // Operation modes - MUST match npu_pkg op_mode_t enum values!
+    // npu_pkg: OP_MATMUL=1, OP_SOFTMAX=3, OP_RMSNORM=4
+    localparam logic [3:0] MODE_MATMUL     = 4'b0001;  // 1
+    localparam logic [3:0] MODE_SOFTMAX    = 4'b0011;  // 3
+    localparam logic [3:0] MODE_RMSNORM    = 4'b0100;  // 4
+    localparam logic [3:0] MODE_ACTIVATION = 4'b0101;  // 5 (if exists)
+    localparam logic [3:0] MODE_RESIDUAL   = 4'b0110;  // 6 (if exists)
 
     //=========================================================================
     // FSM States
@@ -102,9 +103,20 @@ module npu_tile
     //=========================================================================
 
     // Compute tile signals
-    logic compute_start, compute_done, compute_valid;
+    logic compute_start, compute_done, compute_busy, compute_busy_prev, compute_valid;
     logic [TILE_SIZE-1:0][ACC_WIDTH-1:0] compute_result;
     logic compute_accumulate;
+
+    // Detect compute completion via busy falling edge (more robust than done pulse)
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            compute_busy_prev <= 1'b0;
+        end else begin
+            compute_busy_prev <= compute_busy;
+        end
+    end
+
+    assign compute_done = compute_busy_prev && !compute_busy;  // Falling edge detection
 
     // Softmax path signals (with adapters)
     logic softmax_enable, softmax_start, softmax_done;
@@ -234,8 +246,8 @@ module npu_tile
         .matrix_m(cfg_head_dim),
         .matrix_k(cfg_head_dim),
         .matrix_n(cfg_head_dim),
-        .busy(),
-        .done(compute_done),
+        .busy(compute_busy),
+        .done(),  // Not used - detecting busy falling edge instead
         .weight_wr_en(weight_valid),
         .weight_wr_addr(weight_wr_count),
         .weight_wr_data(weight_row),
