@@ -31,6 +31,9 @@ COMPUTE_FILES := \
 MEMORY_FILES := \
     $(RTL_DIR)/memory/sram_sp.sv \
     $(RTL_DIR)/memory/sram_dp.sv \
+    $(RTL_DIR)/memory/sram_controller.sv \
+    $(RTL_DIR)/memory/dma_engine.sv \
+    $(RTL_DIR)/memory/kv_cache_mgr.sv \
     $(RTL_DIR)/memory/weight_buffer.sv \
     $(RTL_DIR)/memory/activation_buffer.sv \
     $(RTL_DIR)/memory/kv_cache.sv
@@ -52,7 +55,6 @@ INTERCONNECT_FILES := \
     $(RTL_DIR)/interconnect/noc_mesh_2x2.sv
 
 CONTROL_FILES := \
-    $(RTL_DIR)/control/dma_engine.sv \
     $(RTL_DIR)/control/layer_sequencer.sv \
     $(RTL_DIR)/control/tile_coordinator.sv
 
@@ -233,6 +235,37 @@ sim_stream_to_vec:
 		-o $(BUILD_DIR)/Vtb_stream_to_vec
 	$(BUILD_DIR)/Vtb_stream_to_vec
 
+.PHONY: sim_sram_controller
+sim_sram_controller:
+	@echo "Simulating SRAM controller..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_sram_controller \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/memory/sram_sp.sv \
+		$(RTL_DIR)/memory/sram_controller.sv \
+		$(TB_DIR)/unit/tb_sram_controller.sv \
+		-o $(BUILD_DIR)/Vtb_sram_controller
+	$(BUILD_DIR)/Vtb_sram_controller
+
+.PHONY: sim_dma_engine
+sim_dma_engine:
+	@echo "Simulating DMA engine..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_dma_engine \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/memory/dma_engine.sv \
+		$(TB_DIR)/unit/tb_dma_engine.sv \
+		-o $(BUILD_DIR)/Vtb_dma_engine
+	$(BUILD_DIR)/Vtb_dma_engine
+
+.PHONY: sim_kv_cache
+sim_kv_cache:
+	@echo "Simulating KV cache manager..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_kv_cache_mgr \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/memory/kv_cache_mgr.sv \
+		$(TB_DIR)/unit/tb_kv_cache_mgr.sv \
+		-o $(BUILD_DIR)/Vtb_kv_cache_mgr
+	$(BUILD_DIR)/Vtb_kv_cache_mgr
+
 .PHONY: sim_npu_tile
 sim_npu_tile:
 	@echo "Simulating NPU tile integration..."
@@ -278,6 +311,9 @@ help:
 	@echo "  make sim_activation - Simulate activation LUT"
 	@echo "  make sim_vec_to_stream - Simulate vector-to-stream adapter"
 	@echo "  make sim_stream_to_vec - Simulate stream-to-vector adapter"
+	@echo "  make sim_sram_controller - Simulate SRAM controller"
+	@echo "  make sim_dma_engine - Simulate DMA engine"
+	@echo "  make sim_kv_cache - Simulate KV cache manager"
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
