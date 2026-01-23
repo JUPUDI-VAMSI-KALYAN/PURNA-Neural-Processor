@@ -30,15 +30,24 @@ $PROJECT_ROOT/rtl/compute/compute_tile.sv
 // Memory
 $PROJECT_ROOT/rtl/memory/sram_sp.sv
 $PROJECT_ROOT/rtl/memory/sram_dp.sv
+$PROJECT_ROOT/rtl/memory/sram_controller.sv
+$PROJECT_ROOT/rtl/memory/dma_engine.sv
+$PROJECT_ROOT/rtl/memory/kv_cache_mgr.sv
+$PROJECT_ROOT/rtl/memory/lpddr5x_ctrl.sv
 $PROJECT_ROOT/rtl/memory/weight_buffer.sv
 $PROJECT_ROOT/rtl/memory/activation_buffer.sv
 $PROJECT_ROOT/rtl/memory/kv_cache.sv
 
 // Post-processing
+$PROJECT_ROOT/rtl/postproc/lod.sv
 $PROJECT_ROOT/rtl/postproc/online_softmax.sv
 $PROJECT_ROOT/rtl/postproc/rmsnorm.sv
 $PROJECT_ROOT/rtl/postproc/activation_lut.sv
 $PROJECT_ROOT/rtl/postproc/requant.sv
+
+// Common utilities
+$PROJECT_ROOT/rtl/common/vec_to_stream.sv
+$PROJECT_ROOT/rtl/common/stream_to_vec.sv
 
 // Interconnect
 $PROJECT_ROOT/rtl/interconnect/noc_router.sv
@@ -46,9 +55,16 @@ $PROJECT_ROOT/rtl/interconnect/noc_link.sv
 $PROJECT_ROOT/rtl/interconnect/noc_mesh_2x2.sv
 
 // Control
-$PROJECT_ROOT/rtl/control/dma_engine.sv
+$PROJECT_ROOT/rtl/control/cmd_decoder.sv
+$PROJECT_ROOT/rtl/control/shakti_wrapper.sv
 $PROJECT_ROOT/rtl/control/layer_sequencer.sv
 $PROJECT_ROOT/rtl/control/tile_coordinator.sv
+$PROJECT_ROOT/rtl/control/axi_interface.sv
+
+// Infrastructure
+$PROJECT_ROOT/rtl/infra/clk_rst_tree.sv
+$PROJECT_ROOT/rtl/infra/power_gating_ctrl.sv
+$PROJECT_ROOT/rtl/infra/debug_jtag.sv
 
 // Top level
 $PROJECT_ROOT/rtl/top/npu_tile.sv

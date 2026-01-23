@@ -554,16 +554,22 @@ module npu_tile
 
                     if (op_start) begin
                         op_busy <= 1'b1;
+                        // Start compute on transition from IDLE to COMPUTE
+                        compute_start <= 1'b1;
+                        compute_accumulate <= cfg_accumulate;
                     end
                 end
 
                 S_COMPUTE: begin
                     op_busy <= 1'b1;
+                    // compute_start was pulsed in S_IDLE, now wait for compute_done
 
-                    if (next_state == S_COMPUTE && state == S_IDLE) begin
-                        // Start compute on transition
-                        compute_start <= 1'b1;
-                        compute_accumulate <= cfg_accumulate;
+                    // Start post-processing on transition to POSTPROC
+                    if (compute_done && op_mode != MODE_MATMUL) begin
+                        case (op_mode)
+                            MODE_SOFTMAX: softmax_start <= 1'b1;
+                            MODE_RMSNORM: rmsnorm_start <= 1'b1;
+                        endcase
                     end
                 end
 
@@ -574,9 +580,6 @@ module npu_tile
                     case (op_mode)
                         MODE_SOFTMAX: begin
                             softmax_enable <= 1'b1;
-                            if (next_state == S_POSTPROC && state == S_COMPUTE) begin
-                                softmax_start <= 1'b1;
-                            end
                             // Softmax completes when stream-to-vec adapter outputs vector
                             if (s2v_softmax_vec_valid && s2v_softmax_vec_last) begin
                                 postproc_done <= 1'b1;
@@ -585,9 +588,6 @@ module npu_tile
 
                         MODE_RMSNORM: begin
                             rmsnorm_enable <= 1'b1;
-                            if (next_state == S_POSTPROC && state == S_COMPUTE) begin
-                                rmsnorm_start <= 1'b1;
-                            end
                             // RMSNorm completes when stream-to-vec adapter outputs vector
                             if (s2v_rmsnorm_vec_valid && s2v_rmsnorm_vec_last) begin
                                 postproc_done <= 1'b1;
@@ -705,21 +705,26 @@ module npu_tile
             output_buffer <= '0;
             output_buffer_valid <= 1'b0;
         end else begin
-            output_buffer_valid <= 1'b0;
+            // Clear output_buffer_valid when handshake completes or leaving OUTPUT state
+            if ((output_buffer_valid && result_ready) || (state != S_OUTPUT)) begin
+                output_buffer_valid <= 1'b0;
+            end
 
             if (state == S_OUTPUT) begin
                 case (op_mode)
                     MODE_MATMUL: begin
                         // Direct output from compute (truncated to INT8)
-                        for (int j = 0; j < TILE_SIZE; j++) begin
-                            output_buffer[j] <= compute_result[j][DATA_WIDTH-1:0];
+                        if (!output_buffer_valid) begin
+                            for (int j = 0; j < TILE_SIZE; j++) begin
+                                output_buffer[j] <= compute_result[j][DATA_WIDTH-1:0];
+                            end
+                            output_buffer_valid <= 1'b1;
                         end
-                        output_buffer_valid <= 1'b1;
                     end
 
                     MODE_SOFTMAX: begin
                         // Output from stream-to-vec adapter (convert Q4.12 to INT8)
-                        if (s2v_softmax_vec_valid) begin
+                        if (s2v_softmax_vec_valid && !output_buffer_valid) begin
                             for (int j = 0; j < TILE_SIZE; j++) begin
                                 output_buffer[j] <= s2v_softmax_vec_data[j][11:4];  // Take upper 8 bits
                             end
@@ -729,7 +734,7 @@ module npu_tile
 
                     MODE_RMSNORM: begin
                         // Output from stream-to-vec adapter
-                        if (s2v_rmsnorm_vec_valid) begin
+                        if (s2v_rmsnorm_vec_valid && !output_buffer_valid) begin
                             output_buffer <= s2v_rmsnorm_vec_data;
                             output_buffer_valid <= 1'b1;
                         end
@@ -737,7 +742,7 @@ module npu_tile
 
                     MODE_ACTIVATION: begin
                         // Output from activation LUT (convert Q8.8 to INT8)
-                        if (all_activation_valid) begin
+                        if (all_activation_valid && !output_buffer_valid) begin
                             for (int j = 0; j < TILE_SIZE; j++) begin
                                 output_buffer[j] <= activation_out_data[j][15:8];  // Take integer part
                             end
@@ -747,7 +752,7 @@ module npu_tile
 
                     MODE_RESIDUAL: begin
                         // Output from requantization
-                        if (all_requant_valid) begin
+                        if (all_requant_valid && !output_buffer_valid) begin
                             for (int j = 0; j < TILE_SIZE; j++) begin
                                 output_buffer[j] <= requant_out_data_int8[j];
                             end
