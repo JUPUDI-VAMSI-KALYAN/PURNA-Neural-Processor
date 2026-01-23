@@ -111,8 +111,8 @@
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/purna-chip.git
-cd purna-chip
+git clone https://github.com/JUPUDI-VAMSI-KALYAN/PURNA-Neural-Processor.git
+cd PURNA-Neural-Processor
 
 # Build simulation
 cd sim
@@ -131,7 +131,7 @@ make test
 ### Project Structure
 
 ```
-purna-chip/
+PURNA-Neural-Processor/
 ├── rtl/                    # RTL source files
 │   ├── common/            # Common modules (FIFO, arbiters)
 │   ├── compute/           # Systolic array, compute tile
@@ -322,7 +322,7 @@ If you use PURNA in your research, please cite:
   title={PURNA Neural Processor: Indigenous AI Accelerator for LLM Inference},
   author={Divamsikalyan, Jupudi},
   year={2026},
-  howpublished={\url{https://github.com/yourusername/purna-chip}}
+  howpublished={\url{https://github.com/JUPUDI-VAMSI-KALYAN/PURNA-Neural-Processor}}
 }
 ```
 
@@ -340,7 +340,7 @@ If you use PURNA in your research, please cite:
 
 - **Project Lead**: Jupudi Vamsi Kalyan
 - **Email**: your.email@example.com
-- **GitHub Issues**: [Report bugs or request features](https://github.com/yourusername/purna-chip/issues)
+- **GitHub Issues**: [Report bugs or request features](https://github.com/JUPUDI-VAMSI-KALYAN/PURNA-Neural-Processor/issues)
 
 ---
 
