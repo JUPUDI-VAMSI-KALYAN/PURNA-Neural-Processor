@@ -555,7 +555,7 @@ module npu_top
     // Tile 1: Connect to SRAM T1 port (read-write, using read-only for now)
     assign sram_t1_req = tile_weight_ready[1] | tile_act_ready[1];
     assign sram_t1_wen = 1'b0;  // Read-only for now
-    assign sram_t1_addr = 20'h00000;  // TODO: Add proper address generation
+    assign sram_t1_addr = 20'h08000;  // Bank 1 (different from Tile 0 to avoid conflict)
     assign sram_t1_wdata = '0;
 
     assign tile_weight_valid[1] = sram_t1_valid & (tile_op_mode == OP_MATMUL);
