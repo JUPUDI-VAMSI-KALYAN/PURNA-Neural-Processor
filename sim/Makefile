@@ -61,6 +61,9 @@ CONTROL_FILES := \
     $(RTL_DIR)/control/layer_sequencer.sv \
     $(RTL_DIR)/control/tile_coordinator.sv
 
+INFRA_FILES := \
+    $(RTL_DIR)/infra/clk_rst_tree.sv
+
 TOP_FILES := \
     $(RTL_DIR)/top/npu_tile.sv \
     $(RTL_DIR)/top/npu_top.sv
@@ -309,6 +312,16 @@ sim_axi_interface:
 		-o $(BUILD_DIR)/Vtb_axi_interface
 	$(BUILD_DIR)/Vtb_axi_interface
 
+.PHONY: sim_clk_rst
+sim_clk_rst:
+	@echo "Simulating clock/reset tree..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_clk_rst_tree \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/infra/clk_rst_tree.sv \
+		$(TB_DIR)/unit/tb_clk_rst_tree.sv \
+		-o $(BUILD_DIR)/Vtb_clk_rst_tree
+	$(BUILD_DIR)/Vtb_clk_rst_tree
+
 .PHONY: sim_npu_top
 sim_npu_top:
 	@echo "Simulating NPU top integration..."
@@ -372,6 +385,7 @@ help:
 	@echo "  make sim_cmd_decoder - Simulate command decoder"
 	@echo "  make sim_shakti_wrapper - Simulate Shakti RISC-V wrapper"
 	@echo "  make sim_axi_interface - Simulate AXI interface"
+	@echo "  make sim_clk_rst - Simulate clock/reset tree"
 	@echo "  make sim_npu_top - Simulate NPU top integration"
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make clean       - Clean build artifacts"
