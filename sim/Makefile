@@ -379,6 +379,17 @@ sim_single_tile_e2e:
 		-o $(BUILD_DIR)/Vtb_single_tile_e2e
 	$(BUILD_DIR)/Vtb_single_tile_e2e
 
+.PHONY: sim_multi_tile
+sim_multi_tile:
+	@echo "Simulating multi-tile coordination..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_multi_tile \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) $(POSTPROC_FILES) $(COMMON_FILES) \
+		$(RTL_DIR)/top/npu_tile.sv \
+		$(TB_DIR)/integration/tb_multi_tile.sv \
+		-o $(BUILD_DIR)/Vtb_multi_tile
+	$(BUILD_DIR)/Vtb_multi_tile
+
 #------------------------------------------------------------------------------
 # Utility targets
 #------------------------------------------------------------------------------
@@ -426,6 +437,7 @@ help:
 	@echo "  make sim_npu_top - Simulate NPU top integration"
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make sim_single_tile_e2e - Single tile end-to-end validation"
+	@echo "  make sim_multi_tile - Multi-tile coordination test"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
 	@echo "  make filelist    - List all RTL files"
