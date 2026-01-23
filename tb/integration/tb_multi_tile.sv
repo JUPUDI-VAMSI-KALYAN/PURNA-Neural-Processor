@@ -116,31 +116,36 @@ module tb_multi_tile
     logic [TILE_SIZE-1:0][7:0] tile0_mem [0:TILE_SIZE-1];
     logic [TILE_SIZE-1:0][7:0] tile1_mem [0:TILE_SIZE-1];
 
-    int tile0_row_count, tile1_row_count;
+    int tile0_weight_count, tile0_act_count;
+    int tile1_weight_count, tile1_act_count;
 
     // Tile 0 memory feeder
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             tile_weight_valid[0] <= 1'b0;
             tile_act_valid[0] <= 1'b0;
-            tile0_row_count <= 0;
+            tile0_weight_count <= 0;
+            tile0_act_count <= 0;
         end else begin
             if (tile_start[0]) begin
-                tile0_row_count <= 0;
+                tile0_weight_count <= 0;
+                tile0_act_count <= 0;
             end
 
-            // Feed data when tile requests
-            if (tile_weight_ready[0] && tile0_row_count < TILE_SIZE) begin
+            // Feed weight data when tile requests
+            if (tile_weight_ready[0] && tile0_weight_count < TILE_SIZE) begin
                 tile_weight_valid[0] <= 1'b1;
-                tile_weight_row[0] <= tile0_mem[tile0_row_count];
-                tile0_row_count <= tile0_row_count + 1;
+                tile_weight_row[0] <= tile0_mem[tile0_weight_count];
+                tile0_weight_count <= tile0_weight_count + 1;
             end else begin
                 tile_weight_valid[0] <= 1'b0;
             end
 
-            if (tile_act_ready[0] && tile0_row_count < TILE_SIZE) begin
+            // Feed activation data when tile requests
+            if (tile_act_ready[0] && tile0_act_count < TILE_SIZE) begin
                 tile_act_valid[0] <= 1'b1;
-                tile_act_row[0] <= tile0_mem[tile0_row_count];
+                tile_act_row[0] <= tile0_mem[tile0_act_count];
+                tile0_act_count <= tile0_act_count + 1;
             end else begin
                 tile_act_valid[0] <= 1'b0;
             end
@@ -152,23 +157,28 @@ module tb_multi_tile
         if (!rst_n) begin
             tile_weight_valid[1] <= 1'b0;
             tile_act_valid[1] <= 1'b0;
-            tile1_row_count <= 0;
+            tile1_weight_count <= 0;
+            tile1_act_count <= 0;
         end else begin
             if (tile_start[1]) begin
-                tile1_row_count <= 0;
+                tile1_weight_count <= 0;
+                tile1_act_count <= 0;
             end
 
-            if (tile_weight_ready[1] && tile1_row_count < TILE_SIZE) begin
+            // Feed weight data when tile requests
+            if (tile_weight_ready[1] && tile1_weight_count < TILE_SIZE) begin
                 tile_weight_valid[1] <= 1'b1;
-                tile_weight_row[1] <= tile1_mem[tile1_row_count];
-                tile1_row_count <= tile1_row_count + 1;
+                tile_weight_row[1] <= tile1_mem[tile1_weight_count];
+                tile1_weight_count <= tile1_weight_count + 1;
             end else begin
                 tile_weight_valid[1] <= 1'b0;
             end
 
-            if (tile_act_ready[1] && tile1_row_count < TILE_SIZE) begin
+            // Feed activation data when tile requests
+            if (tile_act_ready[1] && tile1_act_count < TILE_SIZE) begin
                 tile_act_valid[1] <= 1'b1;
-                tile_act_row[1] <= tile1_mem[tile1_row_count];
+                tile_act_row[1] <= tile1_mem[tile1_act_count];
+                tile1_act_count <= tile1_act_count + 1;
             end else begin
                 tile_act_valid[1] <= 1'b0;
             end
@@ -207,10 +217,33 @@ module tb_multi_tile
         while ((tile_done & tile_mask) != tile_mask && cycle_count < timeout_cycles) begin
             @(posedge clk);
             cycle_count++;
+            // Debug: Print status every 1000 cycles
+            if (cycle_count % 1000 == 0) begin
+                $display("  Cycle %0d: tile_done=0x%h, tile_active=0x%h",
+                         cycle_count, tile_done, tile_active);
+                $display("    Tile 0: ready(w=%b,a=%b) valid(w=%b,a=%b) state=%0d wcnt=%0d acnt=%0d",
+                         gen_tiles[0].u_tile.weight_ready, gen_tiles[0].u_tile.act_ready,
+                         tile_weight_valid[0], tile_act_valid[0],
+                         gen_tiles[0].u_tile.state,
+                         tile0_weight_count, tile0_act_count);
+                $display("    Tile 1: ready(w=%b,a=%b) valid(w=%b,a=%b) state=%0d wcnt=%0d acnt=%0d",
+                         gen_tiles[1].u_tile.weight_ready, gen_tiles[1].u_tile.act_ready,
+                         tile_weight_valid[1], tile_act_valid[1],
+                         gen_tiles[1].u_tile.state,
+                         tile1_weight_count, tile1_act_count);
+            end
         end
 
         if (cycle_count >= timeout_cycles) begin
             $display("  ERROR: Timeout waiting for tiles 0x%h", tile_mask);
+            $display("  Final state:");
+            $display("    tile_done=0x%h, tile_active=0x%h", tile_done, tile_active);
+            $display("    Tile 0: state=%0d, compute_done=%b, weight_wr_count=%0d, act_wr_count=%0d",
+                     gen_tiles[0].u_tile.state, gen_tiles[0].u_tile.compute_done,
+                     gen_tiles[0].u_tile.weight_wr_count, gen_tiles[0].u_tile.act_wr_count);
+            $display("    Tile 1: state=%0d, compute_done=%b, weight_wr_count=%0d, act_wr_count=%0d",
+                     gen_tiles[1].u_tile.state, gen_tiles[1].u_tile.compute_done,
+                     gen_tiles[1].u_tile.weight_wr_count, gen_tiles[1].u_tile.act_wr_count);
             errors++;
         end else begin
             $display("  Tiles 0x%h completed in %0d cycles", tile_mask, cycle_count);

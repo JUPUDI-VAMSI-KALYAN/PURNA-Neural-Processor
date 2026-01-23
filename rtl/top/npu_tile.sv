@@ -88,6 +88,7 @@ module npu_tile
     //=========================================================================
     typedef enum logic [2:0] {
         S_IDLE,
+        S_LOAD_DATA,     // Pre-load weights and activations into buffers
         S_COMPUTE,
         S_POSTPROC,
         S_OUTPUT,
@@ -191,7 +192,8 @@ module npu_tile
             weight_wr_count <= '0;
             act_wr_count <= '0;
         end else begin
-            if (compute_start) begin
+            // Reset counters when entering LOAD_DATA state (start of new operation)
+            if (state == S_IDLE && next_state == S_LOAD_DATA) begin
                 weight_wr_count <= '0;
                 act_wr_count <= '0;
             end else begin
@@ -205,9 +207,9 @@ module npu_tile
         end
     end
 
-    // Ready when not at max capacity
-    assign weight_ready = (weight_wr_count < 12'd64);
-    assign act_ready = (act_wr_count < 12'd64);
+    // Ready when in LOAD_DATA state and haven't received all rows yet
+    assign weight_ready = (state == S_LOAD_DATA) && (weight_wr_count < 12'd64);
+    assign act_ready = (state == S_LOAD_DATA) && (act_wr_count < 12'd64);
 
     // Reduction logic for checking all valid signals
     always_comb begin
@@ -485,6 +487,13 @@ module npu_tile
         case (state)
             S_IDLE: begin
                 if (op_start) begin
+                    next_state = S_LOAD_DATA;
+                end
+            end
+
+            S_LOAD_DATA: begin
+                // Wait for all weight and activation data to be loaded
+                if (weight_wr_count >= 12'd64 && act_wr_count >= 12'd64) begin
                     next_state = S_COMPUTE;
                 end
             end
@@ -554,15 +563,22 @@ module npu_tile
 
                     if (op_start) begin
                         op_busy <= 1'b1;
-                        // Start compute on transition from IDLE to COMPUTE
-                        compute_start <= 1'b1;
                         compute_accumulate <= cfg_accumulate;
+                    end
+                end
+
+                S_LOAD_DATA: begin
+                    op_busy <= 1'b1;
+                    // Pulse compute_start when transitioning to S_COMPUTE
+                    // (i.e., when all data is loaded)
+                    if (weight_wr_count >= 12'd64 && act_wr_count >= 12'd64) begin
+                        compute_start <= 1'b1;
                     end
                 end
 
                 S_COMPUTE: begin
                     op_busy <= 1'b1;
-                    // compute_start was pulsed in S_IDLE, now wait for compute_done
+                    // compute_start was pulsed in S_LOAD_DATA, now wait for compute_done
 
                     // Start post-processing on transition to POSTPROC
                     if (compute_done && op_mode != MODE_MATMUL) begin
