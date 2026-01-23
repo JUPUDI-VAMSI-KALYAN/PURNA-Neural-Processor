@@ -368,6 +368,17 @@ sim_npu_tile:
 		-o $(BUILD_DIR)/Vtb_npu_tile
 	$(BUILD_DIR)/Vtb_npu_tile
 
+.PHONY: sim_single_tile_e2e
+sim_single_tile_e2e:
+	@echo "Simulating single tile end-to-end validation..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_single_tile_e2e \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) $(POSTPROC_FILES) $(COMMON_FILES) \
+		$(RTL_DIR)/top/npu_tile.sv \
+		$(TB_DIR)/integration/tb_single_tile_e2e.sv \
+		-o $(BUILD_DIR)/Vtb_single_tile_e2e
+	$(BUILD_DIR)/Vtb_single_tile_e2e
+
 #------------------------------------------------------------------------------
 # Utility targets
 #------------------------------------------------------------------------------
@@ -414,6 +425,7 @@ help:
 	@echo "  make sim_debug_jtag - Simulate debug/JTAG interface"
 	@echo "  make sim_npu_top - Simulate NPU top integration"
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
+	@echo "  make sim_single_tile_e2e - Single tile end-to-end validation"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
 	@echo "  make filelist    - List all RTL files"
