@@ -299,6 +299,17 @@ sim_shakti_wrapper:
 		-o $(BUILD_DIR)/Vtb_shakti_wrapper
 	$(BUILD_DIR)/Vtb_shakti_wrapper
 
+.PHONY: sim_npu_top
+sim_npu_top:
+	@echo "Simulating NPU top integration..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_npu_top \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(CONTROL_FILES) $(MEMORY_FILES) \
+		$(RTL_DIR)/top/npu_top.sv \
+		$(TB_DIR)/integration/tb_npu_top.sv \
+		-o $(BUILD_DIR)/Vtb_npu_top
+	$(BUILD_DIR)/Vtb_npu_top
+
 .PHONY: sim_npu_tile
 sim_npu_tile:
 	@echo "Simulating NPU tile integration..."
@@ -350,6 +361,7 @@ help:
 	@echo "  make sim_lpddr5x - Simulate LPDDR5X controller"
 	@echo "  make sim_cmd_decoder - Simulate command decoder"
 	@echo "  make sim_shakti_wrapper - Simulate Shakti RISC-V wrapper"
+	@echo "  make sim_npu_top - Simulate NPU top integration"
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
