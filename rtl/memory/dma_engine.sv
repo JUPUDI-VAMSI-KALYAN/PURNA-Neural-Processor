@@ -136,11 +136,13 @@ module dma_engine
     logic [7:0]  calc_burst_len;
 
     always_comb begin
-        // Clamp to max burst size
-        burst_bytes = (bytes_remaining > MAX_BURST_BYTES) ?
-                      MAX_BURST_BYTES : bytes_remaining;
+        // Clamp to max burst size with proper width handling
+        automatic logic [31:0] burst_bytes_32;
+        burst_bytes_32 = ({8'b0, bytes_remaining} > MAX_BURST_BYTES) ?
+                        MAX_BURST_BYTES : {8'b0, bytes_remaining};
+        burst_bytes = burst_bytes_32[23:0];
         // AXI len = beats - 1
-        calc_burst_len = (burst_bytes >> $clog2(BYTES_PER_BEAT)) - 1;
+        calc_burst_len = 8'(({8'b0, burst_bytes} >> $clog2(BYTES_PER_BEAT)) - 1);
     end
 
     //=========================================================================
@@ -150,7 +152,7 @@ module dma_engine
     logic [7:0]  beat_count_next;
     logic        is_last_beat;
 
-    assign bytes_after_beat = bytes_remaining - BYTES_PER_BEAT;
+    assign bytes_after_beat = 24'(({8'b0, bytes_remaining} - BYTES_PER_BEAT));
     assign beat_count_next  = beat_count + 1;
     assign is_last_beat     = (beat_count == current_burst_len);
 
@@ -240,7 +242,7 @@ module dma_engine
                     // Handle early data arrival (before address handshake completes)
                     if (m_axi_rvalid && m_axi_rready) begin
                         // Process beat
-                        current_dram_addr <= current_dram_addr + BYTES_PER_BEAT;
+                        current_dram_addr <= current_dram_addr + AXI_ADDR_WIDTH'(BYTES_PER_BEAT);
                         current_sram_addr <= current_sram_addr + 1;
                         bytes_remaining <= bytes_after_beat;
                         beat_count <= beat_count_next;
@@ -261,7 +263,7 @@ module dma_engine
                 S_READ_DATA: begin
                     if (m_axi_rvalid && m_axi_rready) begin
                         // Update addresses
-                        current_dram_addr <= current_dram_addr + BYTES_PER_BEAT;
+                        current_dram_addr <= current_dram_addr + AXI_ADDR_WIDTH'(BYTES_PER_BEAT);
                         current_sram_addr <= current_sram_addr + 1;
                         bytes_remaining <= bytes_after_beat;
                         beat_count <= beat_count_next;
@@ -323,7 +325,7 @@ module dma_engine
                         end
 
                         // Update addresses AFTER prefetch
-                        current_dram_addr <= current_dram_addr + BYTES_PER_BEAT;
+                        current_dram_addr <= current_dram_addr + AXI_ADDR_WIDTH'(BYTES_PER_BEAT);
                         current_sram_addr <= current_sram_addr + 1;
                         bytes_remaining <= bytes_after_beat;
                         beat_count <= beat_count_next;

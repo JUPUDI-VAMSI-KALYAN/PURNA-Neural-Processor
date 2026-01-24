@@ -250,11 +250,13 @@ module tb_systolic_array;
         clear_acc = 1'b0;
 
         // Load weight = 2 to row 0 (only PE[0,0] will use it for this test)
+        $display("  Loading weight=2 into row 0...");
         load_weight = 1'b1;
         weight_valid = 1'b1;
         weight_in[0] = 8'd2;
         for (int i = 1; i < TEST_SIZE; i++) weight_in[i] = 8'd0;
         apply_and_wait();
+        $display("  Weight loaded, load_weight going low");
         load_weight = 1'b0;
         weight_valid = 1'b0;
 
@@ -274,13 +276,22 @@ module tb_systolic_array;
         // - 0 cycles skew (row 0)
         // - TEST_SIZE cycles to reach bottom
         // - 1 cycle for MAC
-        repeat (TEST_SIZE + 2) apply_and_wait();
+        for (int cyc = 0; cyc < TEST_SIZE + 2; cyc++) begin
+            apply_and_wait();
+            $display("  [Cycle %0d] enable=%b, act_in[0]=%0d, result_out[0]=%0d, busy=%b",
+                     cyc, enable, act_in[0], $signed(result_out[0]), busy);
+        end
 
         enable = 1'b0;
         act_valid = 1'b0;
+        act_in[0] = 8'd0;  // Clear activation
+
+        // Wait a few more cycles for result to drain
+        repeat(5) apply_and_wait();
 
         // Check PE[0,0] contribution at result_out[0]
         // result_out[0] = weight[0,0] * act[0,0] = 2 * 3 = 6
+        $display("  Final: result_out[0]=%0d, expected=6", $signed(result_out[0]));
         check_result("Single PE (2*3)", 32'sd6, $signed(result_out[0]));
 
         //---------------------------------------------------------------------

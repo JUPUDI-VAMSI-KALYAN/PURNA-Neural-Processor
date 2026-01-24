@@ -181,13 +181,32 @@ module tb_single_tile_e2e
         integer i, j;
         logic [7:0] expected_val;
         logic [TILE_SIZE-1:0][7:0] captured_row;
+        integer wait_cycles = 0;
 
         $display("  Checking matmul results...");
 
         for (i = 0; i < TILE_SIZE; i++) begin
-            // Wait for valid result
-            wait(result_valid);
+            // Wait for valid result with timeout
+            wait_cycles = 0;
+            while (!result_valid && wait_cycles < 5000) begin
+                @(posedge clk);
+                wait_cycles++;
+                if (wait_cycles % 1000 == 0) begin
+                    $display("    [Row %0d wait %0d] result_valid=%b, tile_state=%0d, output_row_count=%0d",
+                             i, wait_cycles, result_valid, dut.state, dut.output_row_count);
+                end
+            end
+
+            if (!result_valid) begin
+                $display("    ERROR: Timeout waiting for result row %0d", i);
+                errors++;
+                return;
+            end
+
             captured_row = result_row;
+            $display("    Row %0d received: [0]=%0d [1]=%0d [63]=%0d (DUT count=%0d)",
+                     i, captured_row[0], captured_row[1], captured_row[63], dut.output_row_count);
+
             result_ready = 1'b1;
             @(posedge clk);
             result_ready = 1'b0;
@@ -196,8 +215,10 @@ module tb_single_tile_e2e
             for (j = 0; j < TILE_SIZE; j++) begin
                 expected_val = (i * TILE_SIZE + j) % 256;
                 if (captured_row[j] != expected_val) begin
-                    $display("    MISMATCH at [%0d][%0d]: expected=%0d, got=%0d",
-                             i, j, expected_val, captured_row[j]);
+                    if (j < 3 || j == 63) begin  // Only print first few and last
+                        $display("    MISMATCH at [%0d][%0d]: expected=%0d, got=%0d",
+                                 i, j, expected_val, captured_row[j]);
+                    end
                     errors++;
                 end
             end
@@ -251,10 +272,24 @@ module tb_single_tile_e2e
         while (!op_done && cycle_count < timeout_cycles) begin
             @(posedge clk);
             cycle_count++;
+
+            // Debug output every 500 cycles
+            if (cycle_count % 500 == 0) begin
+                $display("  [Cycle %0d] State=%0d, busy=%b, done=%b, compute_start=%b, compute_done=%b",
+                         cycle_count, dut.state, op_busy, op_done,
+                         dut.compute_start, dut.compute_done);
+                $display("           weight_wr_cnt=%0d, act_wr_cnt=%0d, result_valid=%b, out_row_cnt=%0d, res_buf_wr=%0d",
+                         dut.weight_wr_count, dut.act_wr_count, result_valid, dut.output_row_count, dut.result_buf_wr_addr);
+                $display("           compute_tile: state=%0d, busy=%b",
+                         dut.u_compute.state, dut.u_compute.busy);
+            end
         end
 
         if (cycle_count >= timeout_cycles) begin
             $display("  ERROR: Operation timeout after %0d cycles", timeout_cycles);
+            $display("  Final state: tile_state=%0d, compute_state=%0d", dut.state, dut.u_compute.state);
+            $display("           weight_wr=%0d, act_wr=%0d, compute_done=%b",
+                     dut.weight_wr_count, dut.act_wr_count, dut.compute_done);
             errors++;
         end else begin
             $display("  Operation completed in %0d cycles", cycle_count);

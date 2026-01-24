@@ -54,14 +54,7 @@ module compute_tile
     input  logic [ARRAY_SIZE-1:0][DATA_WIDTH_INT8-1:0] act_wr_data,
 
     //-------------------------------------------------------------------------
-    // Result Output Interface
-    //-------------------------------------------------------------------------
-    output logic                        result_valid,
-    output logic [ARRAY_SIZE-1:0][ACC_WIDTH-1:0] result_data,
-    input  logic                        result_ready,       // Backpressure (Phase 2)
-
-    //-------------------------------------------------------------------------
-    // Partial Sum Interface (for tile chaining)
+    // Partial Sum Interface (for tile chaining and result output)
     //-------------------------------------------------------------------------
     input  logic [ARRAY_SIZE-1:0][ACC_WIDTH-1:0] psum_in,
     input  logic                        psum_in_valid,
@@ -76,7 +69,7 @@ module compute_tile
     localparam int ACT_ADDR_W = $clog2(ACT_BUF_DEPTH);
 
     // Pipeline latency for array
-    localparam int ARRAY_PIPELINE_LATENCY = 2 * ARRAY_SIZE + 1;
+    localparam int ARRAY_PIPELINE_LATENCY = 2 * ARRAY_SIZE - 3;
 
     // Number of cycles to load weights (systolic distribution)
     localparam int WEIGHT_LOAD_CYCLES = 2 * ARRAY_SIZE - 1;
@@ -159,8 +152,10 @@ module compute_tile
             if (state == LOAD_WEIGHTS) begin
                 // Calculate which column weight to provide for this row
                 // Row i starts loading at cycle i, so col = cycle - row
+                // Systolic shift: First value in goes to last PE (col 63)
+                // So we must feed weights in reverse order: 63, 62, ..., 0
                 automatic int col_idx;
-                col_idx = int'(weight_load_cnt) - row;
+                col_idx = (ARRAY_SIZE - 1) - (int'(weight_load_cnt) - row);
                 if (col_idx >= 0 && col_idx < ARRAY_SIZE) begin
                     weight_to_array[row] = weight_buf[row][col_idx];
                 end else begin
@@ -180,7 +175,8 @@ module compute_tile
         for (int row = 0; row < ARRAY_SIZE; row++) begin
             if (state == STREAM_ACT && act_stream_cnt < ARRAY_SIZE[$bits(act_stream_cnt)-1:0]) begin
                 // Activation[row][col] where col = act_stream_cnt
-                act_to_array[row] = act_buf[act_stream_cnt[$clog2(ARRAY_SIZE)-1:0]][row];
+                // FIXED: Access act_buf[row][col] not act_buf[col][row]
+                act_to_array[row] = act_buf[row][act_stream_cnt[$clog2(ARRAY_SIZE)-1:0]];
             end else begin
                 act_to_array[row] = '0;
             end
@@ -262,7 +258,7 @@ module compute_tile
 
             DRAIN_RESULTS: begin
                 // Wait for final results to be valid
-                if (array_result_valid || drain_cnt >= ARRAY_PIPELINE_LATENCY[$bits(drain_cnt)-1:0]) begin
+                if (drain_cnt >= ARRAY_PIPELINE_LATENCY[$bits(drain_cnt)-1:0]) begin
                     next_state = DONE_STATE;
                 end
             end
@@ -339,7 +335,7 @@ module compute_tile
             end
 
             LOAD_WEIGHTS: begin
-                if (weight_load_cnt < WEIGHT_LOAD_CYCLES[$bits(weight_load_cnt)-1:0]) begin
+                if (weight_load_cnt < ARRAY_SIZE[$bits(weight_load_cnt)-1:0]) begin
                     array_load_weight = 1'b1;
                     array_weight_valid = 1'b1;
                 end
@@ -371,22 +367,17 @@ module compute_tile
     // Done pulse
     assign done = (state == DONE_STATE);
 
-    // Result valid from systolic array
-    assign result_valid = array_result_valid;
-
-    // Result data
-    always_comb begin
-        for (int i = 0; i < ARRAY_SIZE; i++) begin
-            result_data[i] = array_result[i];
+    //=========================================================================
+    // Partial Sum Output (streaming result output)
+    // Use generate block for proper unpacked array connection
+    //=========================================================================
+    genvar g_psum;
+    generate
+        for (g_psum = 0; g_psum < ARRAY_SIZE; g_psum++) begin : gen_psum_out
+            assign psum_out[g_psum] = array_result[g_psum];
         end
-    end
+    endgenerate
 
-    // Partial sum output (same as result for now)
-    always_comb begin
-        for (int i = 0; i < ARRAY_SIZE; i++) begin
-            psum_out[i] = array_result[i];
-        end
-    end
     assign psum_out_valid = array_result_valid;
 
 endmodule

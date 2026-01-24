@@ -13,7 +13,7 @@ module kv_cache_mgr
     parameter int NUM_HEADS     = 8,             // Attention heads
     parameter int HEAD_DIM      = 64,            // Dimension per head
     parameter int SRAM_ADDR_W   = 20,
-    parameter int CACHE_BASE    = 20'h40000      // KV cache starts at bank 16
+    parameter int CACHE_BASE    = 32'h00040000      // KV cache starts at bank 16
 )(
     input  logic                      clk,
     input  logic                      rst_n,
@@ -55,7 +55,7 @@ module kv_cache_mgr
             seq_length <= '0;
         end else if (new_sequence) begin
             seq_length <= '0;
-        end else if (new_token && seq_length < MAX_SEQ_LEN - 1) begin
+        end else if (new_token && {23'b0, seq_length} < (MAX_SEQ_LEN - 1)) begin
             seq_length <= seq_length + 1;
         end
     end
@@ -68,15 +68,15 @@ module kv_cache_mgr
     // Each head has dedicated K and V regions
     logic [SRAM_ADDR_W-1:0] head_base;
 
-    assign head_base = CACHE_BASE + (head_id * HEAD_STRIDE);
+    assign head_base = CACHE_BASE[SRAM_ADDR_W-1:0] + SRAM_ADDR_W'(head_id * HEAD_STRIDE);
 
     // K region: first half of head's allocation
     assign k_read_base  = head_base;
-    assign k_write_addr = head_base + (seq_length * BYTES_PER_TOKEN);
+    assign k_write_addr = head_base + SRAM_ADDR_W'(seq_length * BYTES_PER_TOKEN);
 
     // V region: second half of head's allocation
-    assign v_read_base  = head_base + (TOKENS_PER_HEAD * BYTES_PER_TOKEN);
-    assign v_write_addr = v_read_base + (seq_length * BYTES_PER_TOKEN);
+    assign v_read_base  = head_base + SRAM_ADDR_W'(TOKENS_PER_HEAD * BYTES_PER_TOKEN);
+    assign v_write_addr = v_read_base + SRAM_ADDR_W'(seq_length * BYTES_PER_TOKEN);
 
     //=========================================================================
     // Sliding Window Eviction (for long sequences)
@@ -84,7 +84,7 @@ module kv_cache_mgr
     // When cache is full, oldest token is evicted
     logic cache_full;
 
-    assign cache_full = (seq_length == MAX_SEQ_LEN - 1);
+    assign cache_full = ({23'b0, seq_length} == (MAX_SEQ_LEN - 1));
 
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -92,7 +92,7 @@ module kv_cache_mgr
             evict_pos <= '0;
         end else if (new_token && cache_full) begin
             evict_valid <= 1'b1;
-            evict_pos <= seq_length - MAX_SEQ_LEN + 1;  // Oldest position
+            evict_pos <= 9'({23'b0, seq_length} - MAX_SEQ_LEN + 1);  // Oldest position
         end else begin
             evict_valid <= 1'b0;
         end

@@ -103,9 +103,18 @@ module npu_tile
     //=========================================================================
 
     // Compute tile signals
-    logic compute_start, compute_done, compute_busy, compute_busy_prev, compute_valid;
-    logic [TILE_SIZE-1:0][ACC_WIDTH-1:0] compute_result;
+    logic compute_start, compute_done, compute_busy, compute_busy_prev;
     logic compute_accumulate;
+
+    // Streaming result interface (from compute_tile psum_out)
+    logic compute_valid;
+    logic [TILE_SIZE-1:0][ACC_WIDTH-1:0] compute_result;
+
+    // Result buffer for MATMUL (capture streaming results for later output)
+    // 64 rows × 64 columns × 32-bit = 16 KB
+    logic [TILE_SIZE-1:0][ACC_WIDTH-1:0] result_buffer [64];
+    logic [5:0] result_buf_wr_addr;
+    logic [5:0] result_buf_rd_addr;
 
     // Detect compute completion via busy falling edge (more robust than done pulse)
     always_ff @(posedge clk or negedge rst_n) begin
@@ -270,13 +279,10 @@ module npu_tile
         .act_wr_en(act_valid),
         .act_wr_addr(act_wr_count),
         .act_wr_data(act_row),
-        .result_valid(compute_valid),
-        .result_data(compute_result),
-        .result_ready(1'b1),
         .psum_in('0),
         .psum_in_valid(1'b0),
-        .psum_out(),
-        .psum_out_valid()
+        .psum_out(compute_result),
+        .psum_out_valid(compute_valid)
     );
 
     //=========================================================================
@@ -546,7 +552,7 @@ module npu_tile
             S_OUTPUT: begin
                 // For MATMUL: output all 64 rows
                 // For others: output 1 row
-                logic [11:0] total_rows;
+                automatic logic [11:0] total_rows;
                 total_rows = (op_mode == MODE_MATMUL) ? 12'd64 : 12'd1;
 
                 if (output_row_count >= total_rows) begin
@@ -747,6 +753,43 @@ module npu_tile
     end
 
     //=========================================================================
+    // Result Buffer Capture (for MATMUL)
+    // Capture compute_result streaming output whenever valid asserts
+    // CRITICAL: Results stream asynchronously from systolic array pipeline
+    //=========================================================================
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            result_buf_wr_addr <= '0;
+        end else begin
+            // Reset write address when starting new operation
+            if (state == S_IDLE || (state == S_LOAD_DATA && next_state == S_COMPUTE)) begin
+                result_buf_wr_addr <= '0;
+            end
+            // Capture results whenever compute tile outputs valid data for MATMUL
+            else if (compute_valid && (op_mode == MODE_MATMUL)) begin
+                result_buffer[result_buf_wr_addr] <= compute_result;
+                // Increment address, wrapping at 64 rows
+                result_buf_wr_addr <= (result_buf_wr_addr == 6'd63) ? 6'd0 : result_buf_wr_addr + 1;
+            end
+        end
+    end
+
+    //=========================================================================
+    // Result Buffer Read Address (for OUTPUT state)
+    //=========================================================================
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            result_buf_rd_addr <= '0;
+        end else begin
+            if (state == S_OUTPUT) begin
+                result_buf_rd_addr <= output_row_count[5:0];
+            end else begin
+                result_buf_rd_addr <= '0;
+            end
+        end
+    end
+
+    //=========================================================================
     // Datapath Routing: Output Selection
     //=========================================================================
     always_ff @(posedge clk or negedge rst_n) begin
@@ -757,16 +800,15 @@ module npu_tile
             // Clear output_buffer_valid when handshake completes or leaving OUTPUT state
             if ((output_buffer_valid && result_ready) || (state != S_OUTPUT)) begin
                 output_buffer_valid <= 1'b0;
-            end
-
-            if (state == S_OUTPUT) begin
+            // Only set output_buffer_valid if we're not clearing it this cycle
+            end else if (state == S_OUTPUT) begin
                 case (op_mode)
                     MODE_MATMUL: begin
-                        // Stream output rows from compute (truncated to INT8)
-                        // Capture new row when compute_valid asserts and buffer is available
-                        if (compute_valid && !output_buffer_valid) begin
+                        // Read results from result buffer (direct combinational read)
+                        // Use output_row_count directly to avoid one-cycle delay of result_buf_rd_addr
+                        if (!output_buffer_valid) begin
                             for (int j = 0; j < TILE_SIZE; j++) begin
-                                output_buffer[j] <= compute_result[j][DATA_WIDTH-1:0];
+                                output_buffer[j] <= result_buffer[output_row_count[5:0]][j][DATA_WIDTH-1:0];
                             end
                             output_buffer_valid <= 1'b1;
                         end

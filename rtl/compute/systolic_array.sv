@@ -90,7 +90,7 @@ module systolic_array
     logic load_weight_delayed [ARRAY_SIZE];
 
     // Valid output timing
-    localparam int PIPELINE_LATENCY = 2 * ARRAY_SIZE + 1;
+    localparam int PIPELINE_LATENCY = 2 * ARRAY_SIZE - 3;
     logic [$clog2(PIPELINE_LATENCY+1)-1:0] valid_counter;
     logic computing;
 
@@ -113,12 +113,14 @@ module systolic_array
                 assign act_skewed[0] = act_in[0];
             end else begin : gen_with_skew
                 // Row skew_row: skew_row stages of delay
+                // CRITICAL: Must ALWAYS shift to maintain diagonal wavefront alignment
+                // Gating with 'enable' would break the systolic dataflow
                 always_ff @(posedge clk or negedge rst_n) begin
                     if (!rst_n) begin
                         for (int i = 0; i < skew_row; i++) begin
                             act_skew_reg[skew_row][i] <= '0;
                         end
-                    end else if (enable) begin
+                    end else begin
                         // First stage gets input
                         act_skew_reg[skew_row][0] <= act_in[skew_row];
                         // Subsequent stages shift
@@ -240,7 +242,9 @@ module systolic_array
                 always_ff @(posedge clk or negedge rst_n) begin
                     if (!rst_n) begin
                         for (int k = 0; k < DELAY; k++) deskew_reg[out_col][k] <= '0;
-                    end else if (enable) begin
+                    end else begin
+                        // Deskew shift registers must ALWAYS shift to drain the pipeline
+                        // Gating with 'enable' would freeze the pipeline and prevent output
                         deskew_reg[out_col][0] <= psum_v[ARRAY_SIZE][out_col];
                         for (int k = 1; k < DELAY; k++) begin
                             deskew_reg[out_col][k] <= deskew_reg[out_col][k-1];
@@ -281,6 +285,7 @@ module systolic_array
         end else if (!enable) begin
             // When enable goes low, results are being drained
             computing <= 1'b0;
+            result_valid <= 1'b0;
         end
     end
 

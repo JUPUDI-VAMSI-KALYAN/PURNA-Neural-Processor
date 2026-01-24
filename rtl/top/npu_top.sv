@@ -536,32 +536,70 @@ module npu_top
     assign npu_done = &tile_done && !dma_busy;
 
     //=========================================================================
+    //=========================================================================
     // Tile Memory Interface Logic
     //=========================================================================
-    // NOTE: Simplified memory interface for initial integration
-    // TODO: Add proper address generation and weight/activation mode switching
+    // Address generation for tile memory access
+    logic [19:0] tile0_addr_counter, tile1_addr_counter;
+    
+    // Address counters for tiles
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            tile0_addr_counter <= 20'h00000;
+            tile1_addr_counter <= 20'h08000;
+        end else begin
+            // Increment address when tile requests data and SRAM responds
+            if (sram_t0_req && sram_t0_valid) begin
+                tile0_addr_counter <= tile0_addr_counter + 1;
+            end
+            if (sram_t1_req && sram_t1_valid) begin
+                tile1_addr_counter <= tile1_addr_counter + 1;
+            end
+            
+            // Reset counters when tiles start new operations
+            if (tile_start[0]) begin
+                tile0_addr_counter <= 20'h00000;
+            end
+            if (tile_start[1]) begin
+                tile1_addr_counter <= 20'h08000;
+            end
+        end
+    end
 
     // Tile 0: Connect to SRAM T0 port (read-only)
-    // Simplified: Use weight_ready as request signal, tie to read data
     assign sram_t0_req = tile_weight_ready[0] | tile_act_ready[0];
-    assign sram_t0_addr = 20'h00000;  // TODO: Add proper address generation
+    assign sram_t0_addr = tile0_addr_counter;
 
     // Route SRAM data to both weight and activation (mux based on operation mode)
+    // Properly unpack 512-bit SRAM data into 64×8-bit tile format
     assign tile_weight_valid[0] = sram_t0_valid & (tile_op_mode == OP_MATMUL);
     assign tile_act_valid[0] = sram_t0_valid & (tile_op_mode != OP_MATMUL);
-    assign tile_weight_row[0] = sram_t0_rdata[511:0];
-    assign tile_act_row[0] = sram_t0_rdata[511:0];
+    
+    // Unpack 512-bit data into 64×8-bit format (little-endian)
+    genvar unpack_i;
+    generate
+        for (unpack_i = 0; unpack_i < TILE_SIZE; unpack_i++) begin : gen_unpack_t0
+            assign tile_weight_row[0][unpack_i] = sram_t0_rdata[unpack_i*8 +: 8];
+            assign tile_act_row[0][unpack_i] = sram_t0_rdata[unpack_i*8 +: 8];
+        end
+    endgenerate
 
     // Tile 1: Connect to SRAM T1 port (read-write, using read-only for now)
     assign sram_t1_req = tile_weight_ready[1] | tile_act_ready[1];
     assign sram_t1_wen = 1'b0;  // Read-only for now
-    assign sram_t1_addr = 20'h08000;  // Bank 1 (different from Tile 0 to avoid conflict)
+    assign sram_t1_addr = tile1_addr_counter;
     assign sram_t1_wdata = '0;
 
     assign tile_weight_valid[1] = sram_t1_valid & (tile_op_mode == OP_MATMUL);
     assign tile_act_valid[1] = sram_t1_valid & (tile_op_mode != OP_MATMUL);
-    assign tile_weight_row[1] = sram_t1_rdata[511:0];
-    assign tile_act_row[1] = sram_t1_rdata[511:0];
+    
+    // Unpack 512-bit data into 64×8-bit format (little-endian)
+    generate
+        for (unpack_i = 0; unpack_i < TILE_SIZE; unpack_i++) begin : gen_unpack_t1
+            assign tile_weight_row[1][unpack_i] = sram_t1_rdata[unpack_i*8 +: 8];
+            assign tile_act_row[1][unpack_i] = sram_t1_rdata[unpack_i*8 +: 8];
+        end
+    endgenerate
 
     // Tiles 2-3: Stubbed (no SRAM ports available)
     assign tile_weight_valid[3:2] = 2'b00;

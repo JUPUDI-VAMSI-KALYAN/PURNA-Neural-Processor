@@ -69,7 +69,7 @@ module pe
         .clear_acc      (clear_acc),
         .load_weight    (load_weight),
         .weight_in      (weight_in),
-        .act_in         (act_reg),
+        .act_in         (act_in),
         .acc_in         (psum_in),
         .acc_out        (mac_result),
         .valid_out      (mac_valid)
@@ -95,11 +95,14 @@ module pe
     // Activation Forwarding (systolic flow: left to right)
     // Captures activation and forwards to right neighbor with 1 cycle delay
     // This creates the diagonal wavefront of activations across the array
+    // CRITICAL: Must ALWAYS forward to allow activations to propagate across
+    // the full array width (64 cycles for 64×64). Gating with 'enable' would
+    // freeze the pipeline and prevent rightmost columns from receiving data.
     //=========================================================================
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             act_reg <= '0;
-        end else if (enable) begin
+        end else begin
             act_reg <= act_in;
         end
     end

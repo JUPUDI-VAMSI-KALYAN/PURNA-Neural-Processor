@@ -43,35 +43,85 @@ module weight_buffer
 );
 
     //=========================================================================
+    // Internal Signals
+    //=========================================================================
+    
+    // Bank selection and addressing
+    localparam int BANK_ADDR_WIDTH = $clog2(BANK_SIZE);
+    localparam int BANK_SEL_WIDTH = $clog2(NUM_BANKS);
+    
+    logic [BANK_SEL_WIDTH-1:0] dma_bank_sel, sa_bank_sel;
+    logic [BANK_ADDR_WIDTH-1:0] dma_bank_addr, sa_bank_addr;
+    
+    // Bank interface signals
+    logic [NUM_BANKS-1:0] bank_dma_we;
+    logic [NUM_BANKS-1:0] bank_sa_re;
+    logic [NUM_BANKS-1:0][DATA_WIDTH-1:0] bank_dma_wdata;
+    logic [NUM_BANKS-1:0][DATA_WIDTH-1:0] bank_sa_rdata;
+    logic [NUM_BANKS-1:0] bank_sa_valid;
+    
+    // Address decoding
+    assign dma_bank_sel = dma_addr[ADDR_WIDTH-1:BANK_ADDR_WIDTH];
+    assign dma_bank_addr = dma_addr[BANK_ADDR_WIDTH-1:0];
+    assign sa_bank_sel = sa_addr[ADDR_WIDTH-1:BANK_ADDR_WIDTH];
+    assign sa_bank_addr = sa_addr[BANK_ADDR_WIDTH-1:0];
+    
+    // Bank write enable generation
+    always_comb begin
+        bank_dma_we = '0;
+        bank_dma_wdata = '0;
+        if (dma_valid && dma_we) begin
+            bank_dma_we[dma_bank_sel] = 1'b1;
+            bank_dma_wdata[dma_bank_sel] = dma_wdata;
+        end
+    end
+    
+    // Bank read enable generation
+    always_comb begin
+        bank_sa_re = '0;
+        if (sa_re) begin
+            bank_sa_re[sa_bank_sel] = 1'b1;
+        end
+    end
+    
+    // Output muxing
+    assign sa_rdata = bank_sa_rdata[sa_bank_sel];
+    assign sa_valid = bank_sa_valid[sa_bank_sel];
+    assign dma_ready = 1'b1; // Always ready for writes
+    
+    // Status
+    assign busy = |bank_dma_we || |bank_sa_re;
+    assign fill_level = '0; // TODO: Implement fill level tracking
+
+    //=========================================================================
     // Bank Instantiation
     //=========================================================================
-
-    // TODO: Instantiate NUM_BANKS SRAM banks
-    // TODO: Implement address decoding to select bank
-    // TODO: Implement bank interleaving for bandwidth
-
-    //=========================================================================
-    // Implementation
-    //=========================================================================
-
-    // TODO: DMA write path
-    // - Accept DMA writes and route to appropriate bank
-    // - Handle burst writes efficiently
-
-    // TODO: Systolic array read path
-    // - Stream weights to array with proper timing
-    // - Support sequential and strided access patterns
-
-    // TODO: Arbitration between DMA and SA access
-    // TODO: Fill level tracking
-
-    //=========================================================================
-    // Placeholder (remove after implementation)
-    //=========================================================================
-    assign dma_ready   = 1'b1;
-    assign sa_rdata    = '0;
-    assign sa_valid    = 1'b0;
-    assign busy        = 1'b0;
-    assign fill_level  = '0;
+    
+    genvar bank_i;
+    generate
+        for (bank_i = 0; bank_i < NUM_BANKS; bank_i++) begin : gen_banks
+            sram_sp #(
+                .DEPTH(BANK_SIZE / (DATA_WIDTH/8)),
+                .DATA_WIDTH(DATA_WIDTH)
+            ) u_bank (
+                .clk(clk),
+                .rst_n(rst_n),
+                .ce(bank_dma_we[bank_i] || bank_sa_re[bank_i]),
+                .addr(BANK_ADDR_WIDTH'(bank_dma_we[bank_i] ? dma_bank_addr : sa_bank_addr)),
+                .we(bank_dma_we[bank_i]),
+                .din(bank_dma_wdata[bank_i]),
+                .dout(bank_sa_rdata[bank_i])
+            );
+            
+            // Generate valid signal (1 cycle delay for read)
+            always_ff @(posedge clk or negedge rst_n) begin
+                if (!rst_n) begin
+                    bank_sa_valid[bank_i] <= 1'b0;
+                end else begin
+                    bank_sa_valid[bank_i] <= bank_sa_re[bank_i];
+                end
+            end
+        end
+    endgenerate
 
 endmodule
