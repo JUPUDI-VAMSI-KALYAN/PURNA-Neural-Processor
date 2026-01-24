@@ -1,0 +1,26 @@
+# Makefile for Cocotb testing of TCM Wrapper
+# Usage: make -f Makefile.cocotb
+
+SIM ?= verilator
+TOPLEVEL_LANG ?= verilog
+
+VERILOG_SOURCES += $(PWD)/../../rtl/pkg/npu_pkg.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/memory/tcm_wrapper.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/soc/axi_interconnect_1to2.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/soc/npu_axi_wrapper.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/soc/soc_top.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/compute/pe.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/compute/mac_unit.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/compute/systolic_array.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/compute/compute_tile.sv
+
+# Top level module name
+TOPLEVEL = soc_top
+
+# Python module name (file name without .py)
+MODULE = test_soc
+
+# Verilator specific flags
+EXTRA_ARGS += --trace --trace-fst --trace-structs --Wno-WIDTH --Wno-CASEINCOMPLETE
+
+include $(shell cocotb-config --makefiles)/Makefile.sim
