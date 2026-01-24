@@ -103,8 +103,10 @@ module npu_tile
     //=========================================================================
 
     // Compute tile signals
-    logic compute_start, compute_done, compute_busy, compute_busy_prev;
+    logic compute_start, compute_done, compute_busy;
     logic compute_accumulate;
+    logic compute_start_req;  // Request to start compute
+    logic compute_tile_done;  // Direct done signal from compute tile
 
     // Streaming result interface (from compute_tile psum_out)
     logic compute_valid;
@@ -116,16 +118,7 @@ module npu_tile
     logic [5:0] result_buf_wr_addr;
     logic [5:0] result_buf_rd_addr;
 
-    // Detect compute completion via busy falling edge (more robust than done pulse)
-    always_ff @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            compute_busy_prev <= 1'b0;
-        end else begin
-            compute_busy_prev <= compute_busy;
-        end
-    end
-
-    assign compute_done = compute_busy_prev && !compute_busy;  // Falling edge detection
+    // Compute done is driven by compute_tile done output
 
     // Softmax path signals (with adapters)
     logic softmax_enable, softmax_start, softmax_done;
@@ -272,7 +265,7 @@ module npu_tile
         .matrix_k(cfg_head_dim),
         .matrix_n(cfg_head_dim),
         .busy(compute_busy),
-        .done(),  // Not used - detecting busy falling edge instead
+        .done(compute_tile_done),  // Connect to compute_tile_done signal
         .weight_wr_en(weight_valid),
         .weight_wr_addr(weight_wr_count),
         .weight_wr_data(weight_row),
@@ -577,6 +570,7 @@ module npu_tile
         if (!rst_n) begin
             compute_start <= 1'b0;
             compute_accumulate <= 1'b0;
+            compute_start_req <= 1'b0;
             softmax_enable <= 1'b0;
             softmax_start <= 1'b0;
             rmsnorm_enable <= 1'b0;
@@ -599,6 +593,7 @@ module npu_tile
                     op_busy <= 1'b0;
                     proc_counter <= '0;
                     postproc_done <= 1'b0;
+                    compute_start_req <= 1'b0;  // Reset for new operation
 
                     if (op_start) begin
                         op_busy <= 1'b1;
@@ -608,16 +603,15 @@ module npu_tile
 
                 S_LOAD_DATA: begin
                     op_busy <= 1'b1;
-                    // Pulse compute_start when transitioning to S_COMPUTE
-                    // (i.e., when all data is loaded)
-                    if (weight_wr_count >= 12'd64 && act_wr_count >= 12'd64) begin
-                        compute_start <= 1'b1;
-                    end
                 end
 
                 S_COMPUTE: begin
                     op_busy <= 1'b1;
-                    // compute_start was pulsed in S_LOAD_DATA, now wait for compute_done
+                    // Start compute on first cycle in S_COMPUTE state
+                    if (!compute_start_req) begin
+                        compute_start <= 1'b1;
+                        compute_start_req <= 1'b1;
+                    end
 
                     // Start post-processing on transition to POSTPROC
                     if (compute_done && op_mode != MODE_MATMUL) begin
@@ -685,6 +679,25 @@ module npu_tile
                     op_busy <= 1'b0;
                 end
             endcase
+        end
+    end
+
+    //=========================================================================
+    // Compute Done Signal Generation
+    // Generate compute_done when compute tile completes operation
+    //=========================================================================
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            compute_done <= 1'b0;
+        end else begin
+            // Clear compute_done when starting new operation or leaving COMPUTE state
+            if (state == S_IDLE || (state == S_COMPUTE && next_state != S_COMPUTE)) begin
+                compute_done <= 1'b0;
+            end
+            // Set compute_done when compute tile signals done
+            else if (compute_tile_done && state == S_COMPUTE) begin
+                compute_done <= 1'b1;
+            end
         end
     end
 
@@ -808,7 +821,9 @@ module npu_tile
                         // Use output_row_count directly to avoid one-cycle delay of result_buf_rd_addr
                         if (!output_buffer_valid) begin
                             for (int j = 0; j < TILE_SIZE; j++) begin
-                                output_buffer[j] <= result_buffer[output_row_count[5:0]][j][DATA_WIDTH-1:0];
+                                // TEMPORARY DEBUG: Try extracting different bit ranges
+                                // Extract lower 8 bits for INT8 results
+                                output_buffer[j] <= result_buffer[output_row_count[5:0]][j][7:0];
                             end
                             output_buffer_valid <= 1'b1;
                         end

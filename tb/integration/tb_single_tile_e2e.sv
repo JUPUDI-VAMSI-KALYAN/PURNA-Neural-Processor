@@ -28,7 +28,7 @@ module tb_single_tile_e2e
     logic                          rst_n;
 
     // Control
-    logic [2:0]                    op_mode;
+    logic [3:0]                    op_mode;
     logic                          op_start;
     logic                          op_done;
     logic                          op_busy;
@@ -488,7 +488,7 @@ module tb_single_tile_e2e
     initial begin
         // Initialize signals
         rst_n = 0;
-        op_mode = 3'b000;
+        op_mode = 4'b0000;
         op_start = 0;
         cfg_seq_len = 0;
         cfg_head_dim = 0;

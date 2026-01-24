@@ -182,6 +182,15 @@ sim_tile:
 		-o $(BUILD_DIR)/Vtb_compute_tile
 	$(BUILD_DIR)/Vtb_compute_tile
 
+.PHONY: sim_tile_simple
+sim_tile_simple:
+	@echo "Simulating compute tile (simple)..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_compute_tile_simple \
+		$(PKG_FILES) $(TB_COMMON_FILES) $(COMPUTE_FILES) \
+		$(TB_DIR)/unit/tb_compute_tile_simple.sv \
+		-o $(BUILD_DIR)/Vtb_compute_tile_simple
+	$(BUILD_DIR)/Vtb_compute_tile_simple
+
 .PHONY: sim_softmax
 sim_softmax:
 	@echo "Simulating online softmax..."
@@ -378,6 +387,133 @@ sim_single_tile_e2e:
 		$(TB_DIR)/integration/tb_single_tile_e2e.sv \
 		-o $(BUILD_DIR)/Vtb_single_tile_e2e
 	$(BUILD_DIR)/Vtb_single_tile_e2e
+
+.PHONY: sim_debug_compute
+sim_debug_compute:
+	@echo "Simulating debug compute tile test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_debug_compute_tile \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_debug_compute_tile.sv \
+		-o $(BUILD_DIR)/Vtb_debug_compute_tile
+	$(BUILD_DIR)/Vtb_debug_compute_tile
+
+# Direct comparison test
+sim_direct_comparison:
+	@echo "Simulating direct comparison test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_direct_comparison \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/compute/mac_unit.sv $(RTL_DIR)/compute/pe.sv $(RTL_DIR)/compute/systolic_array.sv \
+		$(TB_DIR)/integration/tb_direct_comparison.sv \
+		-o $(BUILD_DIR)/Vtb_direct_comparison
+	$(BUILD_DIR)/Vtb_direct_comparison
+sim_pe_forward_debug:
+	@echo "Simulating PE forwarding debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_pe_forward_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_pe_forward_debug.sv \
+		-o $(BUILD_DIR)/Vtb_pe_forward_debug
+	$(BUILD_DIR)/Vtb_pe_forward_debug
+
+.PHONY: sim_pe_chain_debug
+sim_pe_chain_debug:
+	@echo "Simulating PE chain debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_pe_chain_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_pe_chain_debug.sv \
+		-o $(BUILD_DIR)/Vtb_pe_chain_debug
+	$(BUILD_DIR)/Vtb_pe_chain_debug
+
+.PHONY: sim_array_2x2_debug
+sim_array_2x2_debug:
+	@echo "Simulating 2x2 array debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_array_2x2_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_array_2x2_debug.sv \
+		-o $(BUILD_DIR)/Vtb_array_2x2_debug
+	$(BUILD_DIR)/Vtb_array_2x2_debug
+
+sim_timing_debug:
+	@echo "Simulating timing debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_timing_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_timing_debug.sv \
+		-o $(BUILD_DIR)/Vtb_timing_debug
+	$(BUILD_DIR)/Vtb_timing_debug
+
+.PHONY: sim_simple_debug
+sim_simple_debug:
+	@echo "Simulating simple compute debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_simple_compute_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_simple_compute_debug.sv \
+		-o $(BUILD_DIR)/Vtb_simple_compute_debug
+	$(BUILD_DIR)/Vtb_simple_compute_debug
+
+.PHONY: sim_array_direct_debug
+sim_array_direct_debug:
+	@echo "Simulating array direct debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_array_direct_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_array_direct_debug.sv \
+		-o $(BUILD_DIR)/Vtb_array_direct_debug
+	$(BUILD_DIR)/Vtb_array_direct_debug
+
+.PHONY: sim_compute_tile_allones
+sim_compute_tile_allones:
+	@echo "Simulating compute tile all-ones test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_compute_tile_allones \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/compute/mac_unit.sv $(RTL_DIR)/compute/pe.sv $(RTL_DIR)/compute/systolic_array.sv $(RTL_DIR)/compute/compute_tile.sv \
+		$(TB_DIR)/integration/tb_compute_tile_allones.sv \
+		-o $(BUILD_DIR)/Vtb_compute_tile_allones
+	$(BUILD_DIR)/Vtb_compute_tile_allones
+
+.PHONY: sim_data_debug
+sim_data_debug:
+	@echo "Simulating data debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_data_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_data_debug.sv \
+		-o $(BUILD_DIR)/Vtb_data_debug
+	$(BUILD_DIR)/Vtb_data_debug
+
+.PHONY: sim_compare_debug
+sim_compare_debug:
+	@echo "Simulating comparison debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_compare_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_compare_debug.sv \
+		-o $(BUILD_DIR)/Vtb_compare_debug
+	$(BUILD_DIR)/Vtb_compare_debug
+
+.PHONY: sim_timing_debug
+sim_timing_debug:
+	@echo "Simulating timing debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_timing_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_timing_debug.sv \
+		-o $(BUILD_DIR)/Vtb_timing_debug
+	$(BUILD_DIR)/Vtb_timing_debug
+
+.PHONY: sim_array_direct_debug
+sim_array_direct_debug:
+	@echo "Simulating direct array debug test..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_array_direct_debug \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) \
+		$(TB_DIR)/integration/tb_array_direct_debug.sv \
+		-o $(BUILD_DIR)/Vtb_array_direct_debug
+	$(BUILD_DIR)/Vtb_array_direct_debug
 
 .PHONY: sim_multi_tile
 sim_multi_tile:

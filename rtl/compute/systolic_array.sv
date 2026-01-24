@@ -180,19 +180,6 @@ module systolic_array
     generate
         for (row = 0; row < ARRAY_SIZE; row++) begin : gen_row
             for (col = 0; col < ARRAY_SIZE; col++) begin : gen_col
-                // Determine weight input for this PE
-                // Column 0 gets weight from external input
-                // Other columns get weight from left neighbor
-                logic [DATA_WIDTH_INT8-1:0] pe_weight_in;
-                logic [DATA_WIDTH_INT8-1:0] pe_act_in;
-
-                if (col == 0) begin : gen_left_edge
-                    assign pe_weight_in = weight_in[row];
-                    assign pe_act_in = act_skewed[row];
-                end else begin : gen_internal
-                    assign pe_weight_in = weight_h[row][col-1];
-                    assign pe_act_in = act_h[row][col-1];
-                end
 
                 pe #(
                     .PE_ROW(row),
@@ -205,16 +192,45 @@ module systolic_array
                     .load_weight    (load_weight_delayed[row]),
                     .clear_acc      (clear_acc),
                     // Weight flow (horizontal, left to right)
-                    .weight_in      (pe_weight_in),
+                    // CRITICAL FIX: For broadcast loading (like unit test), column 0 gets
+                    // the weight from the controller, and all other columns get the same
+                    // weight when their row's load signal is asserted
+                    .weight_in      (weight_in[row]),
                     .weight_out     (weight_h[row][col]),
                     // Activation flow (horizontal, left to right)
-                    .act_in         (pe_act_in),
+                    .act_in         ((col == 0) ? act_skewed[row] : act_h[row][col-1]),
                     .act_out        (act_h[row][col]),
                     // Partial sum flow (vertical, top to bottom)
                     .psum_in        (psum_v[row][col]),
                     .psum_out       (psum_v[row+1][col]),
                     .valid_out      (valid_pe[row][col])
                 );
+
+                // Debug: Monitor PE[3][3] (bottom-right corner) to see if it's working
+                if (row == ARRAY_SIZE-1 && col == ARRAY_SIZE-1) begin : gen_debug_pe
+                    always_ff @(posedge clk) begin
+                        if (enable && result_valid) begin
+                            $display("  [PE[%0d][%0d] DEBUG] weight_in=%0d, act_in=%0d, psum_in=%0d, psum_out=%0d",
+                                     row, col, 
+                                     (col == 0) ? weight_in[row] : weight_h[row][col-1],
+                                     (col == 0) ? act_skewed[row] : act_h[row][col-1],
+                                     psum_v[row][col], psum_v[row+1][col]);
+                        end
+                    end
+                end
+
+                // Debug: Monitor PE[3][0] (bottom-left corner) to see why it's not working
+                if (row == ARRAY_SIZE-1 && col == 0) begin : gen_debug_pe_left
+                    always_ff @(posedge clk) begin
+                        if (enable && result_valid) begin
+                            $display("  [PE[%0d][%0d] DEBUG] weight_in=%0d, act_in=%0d, psum_in=%0d, psum_out=%0d",
+                                     row, col, 
+                                     (col == 0) ? weight_in[row] : weight_h[row][col-1],
+                                     (col == 0) ? act_skewed[row] : act_h[row][col-1],
+                                     psum_v[row][col], psum_v[row+1][col]);
+                        end
+                    end
+                end
             end
         end
     endgenerate
@@ -236,31 +252,39 @@ module systolic_array
         for (out_col = 0; out_col < ARRAY_SIZE; out_col++) begin : gen_output
             localparam int DELAY = ARRAY_SIZE - 1 - out_col;
 
-            if (DELAY == 0) begin
+            if (DELAY == 0) begin : gen_no_delay
                 assign result_out[out_col] = psum_v[ARRAY_SIZE][out_col];
-            end else begin
+            end else begin : gen_with_delay
                 always_ff @(posedge clk or negedge rst_n) begin
                     if (!rst_n) begin
                         for (int k = 0; k < DELAY; k++) deskew_reg[out_col][k] <= '0;
                     end else begin
-                        // Deskew shift registers must ALWAYS shift to drain the pipeline
-                        // Gating with 'enable' would freeze the pipeline and prevent output
+                        // Shift in the new partial sum
                         deskew_reg[out_col][0] <= psum_v[ARRAY_SIZE][out_col];
                         for (int k = 1; k < DELAY; k++) begin
                             deskew_reg[out_col][k] <= deskew_reg[out_col][k-1];
                         end
                     end
                 end
+                // Output comes from the end of the shift register
                 assign result_out[out_col] = deskew_reg[out_col][DELAY-1];
             end
-
         end
     endgenerate
+
+    // Debug: Monitor the ALIGNED results
+    always_ff @(posedge clk) begin
+        if (enable && result_valid) begin
+            $display("  [SYSTOLIC DEBUG] result_valid=1, result_out = [%0d, %0d, %0d, %0d]",
+                     result_out[0], result_out[1], result_out[2], result_out[3]);
+        end
+    end
 
     //=========================================================================
     // Valid Output Timing and Status
     // Valid asserts after full pipeline latency from start of computation
     // Latency = ARRAY_SIZE (activation skew) + ARRAY_SIZE (array traversal) + 1
+    // CRITICAL: result_valid stays high until next clear_acc
     //=========================================================================
 
     always_ff @(posedge clk or negedge rst_n) begin
@@ -282,10 +306,11 @@ module systolic_array
             end else begin
                 result_valid <= 1'b1;
             end
-        end else if (!enable) begin
-            // When enable goes low, results are being drained
+        end else if (!enable && computing) begin
+            // When enable goes low, stop computing but keep result_valid high
+            // Results remain valid until next clear_acc
             computing <= 1'b0;
-            result_valid <= 1'b0;
+            // result_valid stays high - don't clear it here
         end
     end
 

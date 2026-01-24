@@ -1,0 +1,24 @@
+# Debug Makefile for compute tile testing
+RTL_DIR = ../rtl
+TB_DIR = ../tb
+
+# Verilator flags
+VFLAGS = --binary --sv --timing --trace --trace-fst -Wall -Wno-fatal
+VFLAGS += -I$(RTL_DIR)/pkg -I$(TB_DIR)/common
+
+# Source files for compute tile debug
+SOURCES = \
+	$(RTL_DIR)/pkg/npu_pkg.sv \
+	$(RTL_DIR)/compute/mac_unit.sv \
+	$(RTL_DIR)/compute/pe.sv \
+	$(RTL_DIR)/compute/systolic_array.sv \
+	$(RTL_DIR)/compute/compute_tile.sv \
+	$(TB_DIR)/unit/tb_compute_tile_debug.sv
+
+debug_compute_tile:
+	@echo "Debugging compute tile with 4x4 array..."
+	verilator $(VFLAGS) --top-module tb_compute_tile_debug $(SOURCES) -o obj_dir/Vtb_compute_tile_debug
+	obj_dir/Vtb_compute_tile_debug
+
+clean_debug:
+	rm -rf obj_dir/Vtb_compute_tile_debug*

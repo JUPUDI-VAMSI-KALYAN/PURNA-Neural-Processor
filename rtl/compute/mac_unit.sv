@@ -75,6 +75,8 @@ module mac_unit
             weight_reg <= '0;
         end else if (load_weight) begin
             weight_reg <= weight_in;
+            // Debug: Monitor weight loading in MAC unit
+            $display("    [MAC DEBUG] load_weight=1, weight_in=%0d, weight_reg=%0d", weight_in, weight_in);
         end
     end
 
@@ -145,6 +147,11 @@ module mac_unit
             acc_reg <= '0;
         end else begin
             acc_reg <= acc_next;
+            // Debug: Monitor accumulation when enabled
+            if (enable) begin
+                $display("    [MAC DEBUG] enable=1, weight_reg=%0d, act_in=%0d, product=%0d, acc_in=%0d, acc_out=%0d", 
+                         weight_reg, act_in, product_extended, acc_in, acc_next);
+            end
         end
     end
 

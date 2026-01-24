@@ -83,7 +83,8 @@ module pe
     always_ff @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             weight_pipe_reg <= '0;
-        end else if (load_weight) begin
+        end else begin
+            // Always forward to fill pipeline
             weight_pipe_reg <= weight_in;
         end
     end
