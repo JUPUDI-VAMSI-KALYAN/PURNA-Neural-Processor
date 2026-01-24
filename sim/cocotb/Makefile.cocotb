@@ -6,19 +6,15 @@ TOPLEVEL_LANG ?= verilog
 
 VERILOG_SOURCES += $(PWD)/../../rtl/pkg/npu_pkg.sv
 VERILOG_SOURCES += $(PWD)/../../rtl/memory/tcm_wrapper.sv
-VERILOG_SOURCES += $(PWD)/../../rtl/soc/axi_interconnect_1to2.sv
-VERILOG_SOURCES += $(PWD)/../../rtl/soc/npu_axi_wrapper.sv
-VERILOG_SOURCES += $(PWD)/../../rtl/soc/soc_top.sv
-VERILOG_SOURCES += $(PWD)/../../rtl/compute/pe.sv
-VERILOG_SOURCES += $(PWD)/../../rtl/compute/mac_unit.sv
-VERILOG_SOURCES += $(PWD)/../../rtl/compute/systolic_array.sv
-VERILOG_SOURCES += $(PWD)/../../rtl/compute/compute_tile.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/noc/noc_router.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/noc/noc_link.sv
+VERILOG_SOURCES += $(PWD)/../../rtl/noc/noc_mesh_2x2.sv
 
 # Top level module name
-TOPLEVEL = soc_top
+TOPLEVEL = noc_mesh_2x2
 
 # Python module name (file name without .py)
-MODULE = test_soc
+MODULE = test_noc
 
 # Verilator specific flags
 EXTRA_ARGS += --trace --trace-fst --trace-structs --Wno-WIDTH --Wno-CASEINCOMPLETE

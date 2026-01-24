@@ -122,7 +122,7 @@ package npu_pkg;
         logic [NOC_ADDR_WIDTH-1:0]  dst_x;                      // Destination X coordinate
         logic [NOC_ADDR_WIDTH-1:0]  dst_y;                      // Destination Y coordinate
         noc_pkt_type_t              pkt_type;                   // Packet type
-        logic [NOC_DATA_WIDTH-17:0] payload;                    // Payload data
+        logic [NOC_DATA_WIDTH-19:0] payload;                    // Payload data
     } noc_flit_t;
 
     //=========================================================================
