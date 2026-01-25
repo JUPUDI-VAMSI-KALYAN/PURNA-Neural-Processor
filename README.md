@@ -137,8 +137,10 @@ PURNA-Neural-Processor/
 │   ├── compute/           # Systolic array, compute tile
 │   ├── memory/            # SRAM controller, DMA
 │   ├── postproc/          # Softmax, RMSNorm, activation functions
-│   ├── interconnect/      # NoC router, crossbar
-│   ├── control/           # Command decoder, configuration
+│   ├── postproc/          # Softmax, RMSNorm, activation functions
+│   ├── noc/               # NoC router (XY routing), mesh top
+│   ├── control/           # Layer Sequencer, Command decoder
+│   ├── soc/               # SoC Top (Arbiter, Traffic Gen, Integration)
 │   └── top/               # npu_tile, npu_top
 ├── tb/                     # Testbenches
 │   ├── unit/              # Unit tests for individual modules
@@ -166,8 +168,10 @@ PURNA-Neural-Processor/
 - [x] Multi-tile NoC with XY routing
 - [x] Command decoder with AXI4-Lite interface
 - [x] SRAM controller with dual-port access
+- [x] **Parallel Layer Sequencer** (Loader/Executor/Storer)
+- [x] **SoC Integration** (Virtual CPU + AXI Arbiter)
 - [x] Comprehensive unit tests (compute, memory, postproc)
-- [x] Integration testbenches (single-tile, multi-tile)
+- [x] System-level verification (Bus Contention, End-to-End)
 
 ### 🔧 Recent Critical Fixes (Commit c811f0d)
 

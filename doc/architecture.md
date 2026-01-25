@@ -2,33 +2,46 @@
 
 ## Overview
 
-ThinkArc NPU-1 (V0) is an edge AI accelerator optimized for transformer model inference. The architecture consists of 4 compute tiles interconnected via a 2D mesh NoC, providing 16 TOPS INT8 and 32 TOPS INT4 performance.
+ThinkArc NPU-1 (V0) is an edge AI accelerator optimized for transformer model inference. The architecture consists of 4 compute tiles interconnected via a 2D mesh NoC, driven by a **Parallel Layer Sequencer** that overlaps data movement with computation (Double Buffering).
+
+## Control Architecture: The Parallel Sequencer
+
+Crucial to the NPU's performance is the **Event-Driven Sequencer**, which replaces the traditional scalar CPU loop. It consists of three decoupled Finite State Machines (FSMs) communicating via a **Scoreboard**:
+
+1.  **Loader FSM**: Prefetches Weights and Activations for Layer N+1 from DRAM to SRAM.
+2.  **Executor FSM**: Dispatches Compute Tiles to process Layer N once data is ready.
+3.  **Storer FSM**: Writes results of Layer N-1 back to DRAM.
+
+This pipelining ensures that the Systolic Arrays -- the most expensive resource -- are kept busy near 100% duty cycle, hiding the latency of DRAM access.
 
 ## Block Diagram
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                        NPU Top                               │
-│  ┌──────────────┐    ┌──────────────┐                       │
-│  │   Tile 0     │────│   Tile 1     │                       │
-│  │   (0,0)      │    │   (1,0)      │                       │
-│  │   64x64 SA   │    │   64x64 SA   │                       │
-│  └──────────────┘    └──────────────┘                       │
-│         │                  │                                 │
-│         │      NoC Mesh    │                                 │
-│         │       (2x2)      │                                 │
-│         │                  │                                 │
-│  ┌──────────────┐    ┌──────────────┐                       │
-│  │   Tile 2     │────│   Tile 3     │                       │
-│  │   (0,1)      │    │   (1,1)      │                       │
-│  │   64x64 SA   │    │   64x64 SA   │                       │
-│  └──────────────┘    └──────────────┘                       │
-│                                                              │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │                   Memory Controller                    │   │
-│  │                      LPDDR5X                          │   │
-│  └──────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────┐
+│                         SoC TOP                                   │
+│  ┌─────────────────────────────┐                                  │
+│  │    Virtual CPU (Traffic)    │                                  │
+│  └──────────────┬──────────────┘                                  │
+│                 │                                                 │
+│  ┌──────────────▼─────────────┐                                   │
+│  │   AXI Arbiter (2-to-1)     │<────── Shared DRAM Interface      │
+│  └──────────────┬─────────────┘                                   │
+│                 │                                                 │
+│  ┌──────────────▼─────────────────────────────────────────────────┐
+│  │                         NPU TOP                                │
+│  │  ┌──────────────────────────────────────────────────────────┐  │
+│  │  │                   Layer Sequencer                        │  │
+│  │  │   [Loader FSM] <---> [Executor FSM] <---> [Storer FSM]   │  │
+│  │  └────────────────┬─────────────────────────────────────────┘  │
+│  │                   │                                            │
+│  │  ┌────────────────┴─────────────────────────────────────────┐  │
+│  │  │              Network-on-Chip (NoC)                       │  │
+│  │  └─────┬─────────────┬─────────────┬─────────────┬──────────┘  │
+│  │        │             │             │             │             │
+│  │     Tile 0        Tile 1        Tile 2        Tile 3           │
+│  │                                                                │
+│  └────────────────────────────────────────────────────────────────┘
+└──────────────────────────────────────────────────────────────────┘
 ```
 
 ## Compute Tile Architecture
