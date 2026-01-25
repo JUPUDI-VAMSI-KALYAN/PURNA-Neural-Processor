@@ -343,8 +343,8 @@ module tile_coordinator import npu_pkg::*; #(
         cmd_flit.src_x = 0; 
         cmd_flit.src_y = 2;
         cmd_flit.pkt_type = NOC_CTRL; 
-        if (state == SEND_CONFIG) cmd_flit.payload = {208'd0, 32'hC0_0F_16};
-        else if (state == START_TILES) cmd_flit.payload = {208'd0, 32'h57_41_52_54};
+        if (state == SEND_CONFIG) cmd_flit.payload = {206'd0, 32'hC0_0F_16};
+        else if (state == START_TILES) cmd_flit.payload = {206'd0, 32'h57_41_52_54};
     end
     assign noc_in_ready = 1;
 

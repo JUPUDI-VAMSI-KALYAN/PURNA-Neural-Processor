@@ -114,7 +114,7 @@ module layer_sequencer
             end
         end else begin
             // Enqueue
-            if (layer_desc_valid && queue_count < QUEUE_DEPTH) begin
+            if (layer_desc_valid && 32'(queue_count) < QUEUE_DEPTH) begin
                 layer_queue[wr_ptr] <= layer_desc_in;
                 layer_status[wr_ptr] <= LAYER_QUEUED;
                 wr_ptr <= wr_ptr + 1;

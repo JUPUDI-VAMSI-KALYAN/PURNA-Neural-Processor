@@ -160,18 +160,23 @@ module activation_buffer
     // Double Buffer Structure - Ping Buffer
     //=========================================================================
     
+    localparam int BYTE_OFFSET = $clog2(DATA_WIDTH/8);
+    localparam int SRAM_DEPTH = (BUFFER_SIZE/2) / NUM_BANKS / (DATA_WIDTH/8);
+    localparam int SRAM_ADDR_WIDTH = $clog2(SRAM_DEPTH);
+
     genvar ping_i;
     generate
         for (ping_i = 0; ping_i < NUM_BANKS; ping_i++) begin : gen_ping_banks
             sram_sp #(
-                .DEPTH((BUFFER_SIZE/2) / NUM_BANKS / (DATA_WIDTH/8)),
+                .DEPTH(SRAM_DEPTH),
                 .DATA_WIDTH(DATA_WIDTH)
             ) u_ping_bank (
                 .clk(clk),
                 .rst_n(rst_n),
                 .ce(ping_dma_we[ping_i] || ping_sa_we[ping_i] || ping_sa_re[ping_i]),
-                .addr(BANK_ADDR_WIDTH'(ping_dma_we[ping_i] ? dma_bank_addr : 
-                      ping_sa_we[ping_i] ? sa_wr_bank_addr : sa_rd_bank_addr)),
+                .addr(ping_dma_we[ping_i] ? dma_bank_addr[SRAM_ADDR_WIDTH+BYTE_OFFSET-1:BYTE_OFFSET] : 
+                      ping_sa_we[ping_i] ? sa_wr_bank_addr[SRAM_ADDR_WIDTH+BYTE_OFFSET-1:BYTE_OFFSET] : 
+                                           sa_rd_bank_addr[SRAM_ADDR_WIDTH+BYTE_OFFSET-1:BYTE_OFFSET]),
                 .we(ping_dma_we[ping_i] || ping_sa_we[ping_i]),
                 .din(ping_dma_we[ping_i] ? ping_dma_wdata[ping_i] : ping_sa_wdata[ping_i]),
                 .dout(ping_sa_rdata[ping_i])
@@ -196,14 +201,15 @@ module activation_buffer
     generate
         for (pong_i = 0; pong_i < NUM_BANKS; pong_i++) begin : gen_pong_banks
             sram_sp #(
-                .DEPTH((BUFFER_SIZE/2) / NUM_BANKS / (DATA_WIDTH/8)),
+                .DEPTH(SRAM_DEPTH),
                 .DATA_WIDTH(DATA_WIDTH)
             ) u_pong_bank (
                 .clk(clk),
                 .rst_n(rst_n),
                 .ce(pong_dma_we[pong_i] || pong_sa_we[pong_i] || pong_sa_re[pong_i]),
-                .addr(BANK_ADDR_WIDTH'(pong_dma_we[pong_i] ? dma_bank_addr : 
-                      pong_sa_we[pong_i] ? sa_wr_bank_addr : sa_rd_bank_addr)),
+                .addr(pong_dma_we[pong_i] ? dma_bank_addr[SRAM_ADDR_WIDTH+BYTE_OFFSET-1:BYTE_OFFSET] : 
+                      pong_sa_we[pong_i] ? sa_wr_bank_addr[SRAM_ADDR_WIDTH+BYTE_OFFSET-1:BYTE_OFFSET] : 
+                                           sa_rd_bank_addr[SRAM_ADDR_WIDTH+BYTE_OFFSET-1:BYTE_OFFSET]),
                 .we(pong_dma_we[pong_i] || pong_sa_we[pong_i]),
                 .din(pong_dma_we[pong_i] ? pong_dma_wdata[pong_i] : pong_sa_wdata[pong_i]),
                 .dout(pong_sa_rdata[pong_i])

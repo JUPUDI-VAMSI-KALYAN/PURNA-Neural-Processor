@@ -53,10 +53,10 @@ module noc_router import npu_pkg::*; #(
         dx = flit.dst_x;
         dy = flit.dst_y;
 
-        if (dx < X_COORD)      return WEST;
-        else if (dx > X_COORD) return EAST;
-        else if (dy < Y_COORD) return NORTH;
-        else if (dy > Y_COORD) return SOUTH;
+        if (32'(dx) < X_COORD)      return WEST;
+        else if (32'(dx) > X_COORD) return EAST;
+        else if (32'(dy) < Y_COORD) return NORTH;
+        else if (32'(dy) > Y_COORD) return SOUTH;
         else                   return LOCAL;
     endfunction
 
@@ -118,7 +118,7 @@ module noc_router import npu_pkg::*; #(
             // We search for the first request starting from rr_ptr
             for (int i = 0; i < 5; i++) begin
                 int candidate_src;
-                candidate_src = (rr_ptr[dst] + i) % 5;
+                candidate_src = (32'(rr_ptr[dst]) + i) % 5;
                 
                 if (!found && req[candidate_src][dst]) begin
                     grant[dst][candidate_src] = 1'b1;

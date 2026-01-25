@@ -62,7 +62,7 @@ int main() {
     if (status & NPU_STATUS_DONE) {
          printf("[SUCCESS] NPU Job Complete! 🚀\n");
     } else {
-         printf("[ERROR] NPU finished with unexpected status: 0x%08x\n", status);
+         printf("[ERROR] NPU finished with unexpected status: 0x%08x\n", (unsigned int)status);
     }
 
     return 0;

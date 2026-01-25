@@ -50,9 +50,9 @@ COMMON_FILES := \
     $(RTL_DIR)/common/stream_to_vec.sv
 
 INTERCONNECT_FILES := \
-    $(RTL_DIR)/interconnect/noc_router.sv \
-    $(RTL_DIR)/interconnect/noc_link.sv \
-    $(RTL_DIR)/interconnect/noc_mesh_2x2.sv
+    $(RTL_DIR)/noc/noc_router.sv \
+    $(RTL_DIR)/noc/noc_link.sv \
+    $(RTL_DIR)/noc/noc_mesh_2x2.sv
 
 CONTROL_FILES := \
     $(RTL_DIR)/control/cmd_decoder.sv \

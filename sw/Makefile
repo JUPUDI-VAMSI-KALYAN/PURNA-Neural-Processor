@@ -52,7 +52,7 @@ link.ld:
 	@echo "OUTPUT_ARCH(riscv)" > link.ld
 	@echo "ENTRY(_start)" >> link.ld
 	@echo "MEMORY { " >> link.ld
-	@echo "  BRAM (rwx) : ORIGIN = 0x00000000, LENGTH = 64K" >> link.ld
+	@echo "  BRAM (rwx) : ORIGIN = 0x00000000, LENGTH = 256K" >> link.ld
 	@echo "}" >> link.ld
 	@echo "SECTIONS {" >> link.ld
 	@echo "  .text : { *(.text*) } > BRAM" >> link.ld

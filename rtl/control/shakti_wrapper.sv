@@ -65,7 +65,7 @@ module shakti_wrapper
     // External firmware loading
     always_ff @(posedge clk) begin
         if (imem_we) begin
-            imem[imem_addr] <= imem_wdata;
+            imem[imem_addr[13:0]] <= imem_wdata;
         end
     end
 
@@ -158,11 +158,11 @@ module shakti_wrapper
             // Simplified: extract immediate and compute address
             if (is_store) begin
                 mem_we <= 1'b1;
-                mem_addr <= {instruction[31:25], instruction[11:7]};  // Simplified immediate
+                mem_addr <= {20'b0, instruction[31:25], instruction[11:7]};  // Simplified immediate
                 mem_wdata <= 32'hDEADBEEF;  // Placeholder
             end else if (is_load) begin
                 mem_re <= 1'b1;
-                mem_addr <= {instruction[31:20]};  // Simplified immediate
+                mem_addr <= {20'b0, instruction[31:20]};  // Simplified immediate
             end else begin
                 mem_we <= 1'b0;
                 mem_re <= 1'b0;
@@ -236,7 +236,7 @@ module shakti_wrapper
                 default:      mem_rdata = 32'h0;
             endcase
         end else if (mem_re && (mem_addr[31:16] == 16'h0001)) begin
-            // Data memory read
+            // Data memory read - Fix width mismatch
             mem_rdata = dmem[mem_addr[15:2]];
         end
     end

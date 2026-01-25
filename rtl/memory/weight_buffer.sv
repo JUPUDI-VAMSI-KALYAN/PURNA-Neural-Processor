@@ -97,17 +97,22 @@ module weight_buffer
     // Bank Instantiation
     //=========================================================================
     
+    localparam int BYTE_OFFSET = $clog2(DATA_WIDTH/8);
+    localparam int SRAM_DEPTH = BANK_SIZE / (DATA_WIDTH/8);
+    localparam int SRAM_ADDR_WIDTH = $clog2(SRAM_DEPTH);
+
     genvar bank_i;
     generate
         for (bank_i = 0; bank_i < NUM_BANKS; bank_i++) begin : gen_banks
             sram_sp #(
-                .DEPTH(BANK_SIZE / (DATA_WIDTH/8)),
+                .DEPTH(SRAM_DEPTH),
                 .DATA_WIDTH(DATA_WIDTH)
             ) u_bank (
                 .clk(clk),
                 .rst_n(rst_n),
                 .ce(bank_dma_we[bank_i] || bank_sa_re[bank_i]),
-                .addr(BANK_ADDR_WIDTH'(bank_dma_we[bank_i] ? dma_bank_addr : sa_bank_addr)),
+                .addr(bank_dma_we[bank_i] ? dma_bank_addr[SRAM_ADDR_WIDTH+BYTE_OFFSET-1:BYTE_OFFSET] : 
+                                            sa_bank_addr[SRAM_ADDR_WIDTH+BYTE_OFFSET-1:BYTE_OFFSET]),
                 .we(bank_dma_we[bank_i]),
                 .din(bank_dma_wdata[bank_i]),
                 .dout(bank_sa_rdata[bank_i])

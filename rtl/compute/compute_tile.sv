@@ -416,7 +416,7 @@ module compute_tile
                 // So it is full at 'row' + ARRAY_SIZE - 1.
                 // Match!
                 
-                if (weight_load_cnt == ARRAY_SIZE - 1) begin
+                if (32'(weight_load_cnt) == ARRAY_SIZE - 1) begin
                     array_load_weight = 1'b1;
                 end
             end

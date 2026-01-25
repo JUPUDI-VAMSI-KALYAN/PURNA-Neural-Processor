@@ -36,3 +36,8 @@ Thumbs.db
 synth/
 impl/
 *.dcp
+*.o
+*.elf
+*.hex
+*.asm
+tools/
