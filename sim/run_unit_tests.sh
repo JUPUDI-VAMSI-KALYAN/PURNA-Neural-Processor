@@ -24,10 +24,10 @@ run_test() {
 
     if make $test_name > ${test_name}.log 2>&1; then
         echo "PASS"
-        ((PASS++))
+        ((PASS=PASS+1))
     else
         echo "FAIL"
-        ((FAIL++))
+        ((FAIL=FAIL+1))
         echo "  See ${test_name}.log for details"
     fi
 }

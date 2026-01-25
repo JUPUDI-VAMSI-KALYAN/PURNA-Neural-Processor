@@ -275,17 +275,12 @@ module tb_pe;
         act_in = 8'd10;
         psum_in = 32'd0;
         apply_and_wait();
-        // act_reg now has 10, will be used for computation
-
-        // Provide next activation while checking result
-        act_in = 8'd20;
-        apply_and_wait();
-
+        
         check_result("MAC (5*10 + 0)", 32'sd50, $signed(psum_out));
 
         // Second MAC: weight=5, act=20, psum_in=100 -> psum_out = 100 + 5*20 = 200
         psum_in = 32'd100;
-        act_in = 8'd0;  // Next activation (don't care for this test)
+        act_in = 8'd20;  
         apply_and_wait();
 
         check_result("MAC (5*20 + 100)", 32'sd200, $signed(psum_out));
@@ -312,11 +307,11 @@ module tb_pe;
         act_in = 8'd10;
         psum_in = 32'd0;
         apply_and_wait();
+        
+        check_result("Signed MAC (-3*10 + 0)", -32'sd30, $signed(psum_out));
 
         act_in = 8'd0;
         apply_and_wait();
-
-        check_result("Signed MAC (-3*10 + 0)", -32'sd30, $signed(psum_out));
 
         enable = 1'b0;
 
@@ -465,10 +460,10 @@ module tb_pe;
         psum_in = 32'd0;
         apply_and_wait();
 
+        check_result("INT4 MAC ((1*3) + (2*4))", 32'sd11, $signed(psum_out));
+        
         act_in = 8'd0;
         apply_and_wait();
-
-        check_result("INT4 MAC ((1*3) + (2*4))", 32'sd11, $signed(psum_out));
 
         enable = 1'b0;
         precision_mode = PREC_INT8;
