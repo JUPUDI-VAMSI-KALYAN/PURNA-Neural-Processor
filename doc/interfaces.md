@@ -89,12 +89,42 @@ typedef struct packed {
 
 ```systemverilog
 typedef struct packed {
-    logic [31:0] src_addr;          // Source address
-    logic [31:0] dst_addr;          // Destination address
-    logic [15:0] length;            // Transfer length
-    logic        direction;         // 0: read, 1: write
-    logic        valid;             // Descriptor valid
+    logic [7:0]                  tag;        // Completion tag
+    logic                        direction;  // 0=DRAM→SRAM, 1=SRAM→DRAM
+    logic [39:0]                 dram_addr;  // External memory address (40-bit)
+    logic [19:0]                 sram_addr;  // On-chip SRAM address (20-bit)
+    logic [23:0]                 length;     // Transfer length in bytes
+    logic                        last;       // Last descriptor in chain
 } dma_desc_t;
+```
+
+### Layer Descriptor (New Sequencer Interface)
+
+The Parallel Layer Sequencer is programmed via these descriptors:
+
+```systemverilog
+typedef struct packed {
+    // ID and Dependencies
+    logic [7:0]                 layer_id;       // Unique ID for this layer
+    logic [7:0]                 dependency_id;  // Layer ID to wait for
+
+    // Operation
+    op_type_t                   op_type;        // Main operation type
+    precision_mode_t            precision;      // Precision
+
+    // Dimensions
+    logic [15:0]                m_dim;
+    logic [15:0]                n_dim;
+    logic [15:0]                k_dim;
+
+    // Memory Addresses (Global DRAM)
+    logic [39:0]                weight_base_addr;
+    logic [39:0]                act_base_addr;
+    logic [39:0]                output_base_addr;
+
+    // Control
+    logic                       last_layer;     // End of sequence
+} layer_desc_t;
 ```
 
 ## Handshaking Protocols
