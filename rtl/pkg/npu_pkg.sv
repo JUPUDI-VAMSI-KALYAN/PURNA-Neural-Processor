@@ -94,14 +94,28 @@ package npu_pkg;
     // FSM States for Layer Sequencer
     //=========================================================================
     typedef enum logic [2:0] {
-        SEQ_IDLE     = 3'b000,                                  // Idle
-        SEQ_LOAD_W   = 3'b001,                                  // Load weights
-        SEQ_LOAD_A   = 3'b010,                                  // Load activations
-        SEQ_COMPUTE  = 3'b011,                                  // Compute
-        SEQ_STORE    = 3'b100,                                  // Store results
-        SEQ_POSTPROC = 3'b101,                                  // Post-processing
-        SEQ_DONE     = 3'b110                                   // Done
+        SEQ_IDLE     = 3'b000,
+        SEQ_LOAD_W   = 3'b001,
+        SEQ_LOAD_A   = 3'b010,
+        SEQ_COMPUTE  = 3'b011,
+        SEQ_STORE    = 3'b100,
+        SEQ_POSTPROC = 3'b101,
+        SEQ_DONE     = 3'b110
     } seq_state_t;
+
+    //=========================================================================
+    // Layer Status for Scoreboard
+    //=========================================================================
+    typedef enum logic [2:0] {
+        LAYER_IDLE      = 3'b000,   // Slot empty / Ready for new layer
+        LAYER_QUEUED    = 3'b001,   // Layer in queue, waiting for resources
+        LAYER_LOADING   = 3'b010,   // DMA is loading weights/activations
+        LAYER_LOADED    = 3'b011,   // Data in SRAM, ready for compute
+        LAYER_COMPUTING = 3'b100,   // Tiles are processing
+        LAYER_COMPUTED  = 3'b101,   // Result in output buffer
+        LAYER_STORING   = 3'b110,   // DMA is writing back result
+        LAYER_DONE      = 3'b111    // Finished, slot can be freed
+    } layer_status_t;
 
     //=========================================================================
     // NoC Packet Types

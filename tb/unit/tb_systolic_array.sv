@@ -20,7 +20,7 @@ module tb_systolic_array;
     //=========================================================================
     localparam int CLK_PERIOD = 10;
     localparam int TEST_SIZE = 4;  // 4×4 array for fast testing
-    localparam int PIPELINE_LATENCY = 2 * TEST_SIZE + 1;  // 9 cycles for 4×4
+    localparam int PIPELINE_LATENCY = 2 * TEST_SIZE - 1;  // 7 cycles for 4×4
 
     //=========================================================================
     // Signals

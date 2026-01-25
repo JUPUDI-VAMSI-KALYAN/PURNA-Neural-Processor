@@ -24,7 +24,18 @@ module noc_mesh_2x2 import npu_pkg::*; (
 
     output logic [3:0]                  tile_tx_valid,  // From Router -> Tile
     output noc_flit_t                   tile_tx_flit [4],
-    input  logic [3:0]                  tile_tx_ready
+    input  logic [3:0]                  tile_tx_ready,
+
+    //-------------------------------------------------------------------------
+    // External Coordinator Interface (Connects to Router 0,0 North)
+    //-------------------------------------------------------------------------
+    input  logic                        coord_rx_valid, // Coord -> Mesh (Rx from Mesh POV)
+    input  noc_flit_t                   coord_rx_flit,
+    output logic                        coord_rx_ready,
+
+    output logic                        coord_tx_valid, // Mesh -> Coord (Tx from Mesh POV)
+    output noc_flit_t                   coord_tx_flit,
+    input  logic                        coord_tx_ready
 );
 
     //=========================================================================
@@ -180,11 +191,19 @@ module noc_mesh_2x2 import npu_pkg::*; (
     );
 
     //=========================================================================
-    // Boundary Tie-offs (North edges of Top Row, etc.)
+    // Boundary Tie-offs & Coordinator Connection
     //=========================================================================
     // R00: North(1) West(4)
-    assign r_rx_valid[R00][1] = 0;
-    assign r_rx_flit[R00][1] = '0;
+    // North(1) Connects to Coordinator
+    assign r_rx_valid[R00][1] = coord_rx_valid;
+    assign r_rx_flit[R00][1]  = coord_rx_flit;
+    assign coord_rx_ready     = r_rx_ready[R00][1];
+
+    assign coord_tx_valid     = r_tx_valid[R00][1];
+    assign coord_tx_flit      = r_tx_flit[R00][1];
+    assign r_tx_ready[R00][1] = coord_tx_ready;
+
+    // R00 West(4)
     assign r_rx_valid[R00][4] = 0;
     assign r_rx_flit[R00][4] = '0;
 

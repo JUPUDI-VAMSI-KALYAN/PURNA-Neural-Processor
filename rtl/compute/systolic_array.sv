@@ -90,7 +90,7 @@ module systolic_array
     logic load_weight_delayed [ARRAY_SIZE];
 
     // Valid output timing
-    localparam int PIPELINE_LATENCY = 2 * ARRAY_SIZE - 3;
+    localparam int PIPELINE_LATENCY = 2 * ARRAY_SIZE - 1;
     logic [$clog2(PIPELINE_LATENCY+1)-1:0] valid_counter;
     logic computing;
 
@@ -142,6 +142,8 @@ module systolic_array
     // Row 2 receives load_weight delayed by 2 cycles
     // ...
     // This enables systolic weight distribution across the array
+    //
+    // CRITICAL FIX: Prevent staggered signals from continuing during computation
     //=========================================================================
 
     assign load_weight_delayed[0] = load_weight;
@@ -153,7 +155,14 @@ module systolic_array
                 if (!rst_n) begin
                     load_weight_delayed[load_row] <= 1'b0;
                 end else begin
-                    load_weight_delayed[load_row] <= load_weight_delayed[load_row-1];
+                    // CRITICAL FIX: Only shift when load_weight is high
+                    // This prevents the shift register from continuing to propagate after
+                    // the external load_weight signal goes low, which would overwrite
+                    // the loaded weights with zeros during computation
+                    if (load_weight) begin
+                        load_weight_delayed[load_row] <= load_weight_delayed[load_row-1];
+                    end
+                    // Otherwise, hold the current value (don't overwrite weights)
                 end
             end
         end
@@ -192,10 +201,9 @@ module systolic_array
                     .load_weight    (load_weight_delayed[row]),
                     .clear_acc      (clear_acc),
                     // Weight flow (horizontal, left to right)
-                    // CRITICAL FIX: For broadcast loading (like unit test), column 0 gets
-                    // the weight from the controller, and all other columns get the same
-                    // weight when their row's load signal is asserted
-                    .weight_in      (weight_in[row]),
+                    // CRITICAL FIX: Systolic weight distribution - only column 0 gets external input,
+                    // other columns get weights from their left neighbors
+                    .weight_in      ((col == 0) ? weight_in[row] : weight_h[row][col-1]),
                     .weight_out     (weight_h[row][col]),
                     // Activation flow (horizontal, left to right)
                     .act_in         ((col == 0) ? act_skewed[row] : act_h[row][col-1]),

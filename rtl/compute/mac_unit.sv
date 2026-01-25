@@ -149,8 +149,8 @@ module mac_unit
             acc_reg <= acc_next;
             // Debug: Monitor accumulation when enabled
             if (enable) begin
-                $display("    [MAC DEBUG] enable=1, weight_reg=%0d, act_in=%0d, product=%0d, acc_in=%0d, acc_out=%0d", 
-                         weight_reg, act_in, product_extended, acc_in, acc_next);
+                //$display("    [MAC DEBUG] enable=1, weight_reg=%0d, act_in=%0d, product=%0d, acc_in=%0d, acc_out=%0d", 
+                //         weight_reg, act_in, product_extended, acc_in, acc_next);
             end
         end
     end

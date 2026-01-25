@@ -36,8 +36,7 @@ MEMORY_FILES := \
     $(RTL_DIR)/memory/kv_cache_mgr.sv \
     $(RTL_DIR)/memory/lpddr5x_ctrl.sv \
     $(RTL_DIR)/memory/weight_buffer.sv \
-    $(RTL_DIR)/memory/activation_buffer.sv \
-    $(RTL_DIR)/memory/kv_cache.sv
+    $(RTL_DIR)/memory/activation_buffer.sv
 
 POSTPROC_FILES := \
     $(RTL_DIR)/postproc/lod.sv \

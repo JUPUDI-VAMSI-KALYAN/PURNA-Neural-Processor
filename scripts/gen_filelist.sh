@@ -36,7 +36,6 @@ $PROJECT_ROOT/rtl/memory/kv_cache_mgr.sv
 $PROJECT_ROOT/rtl/memory/lpddr5x_ctrl.sv
 $PROJECT_ROOT/rtl/memory/weight_buffer.sv
 $PROJECT_ROOT/rtl/memory/activation_buffer.sv
-$PROJECT_ROOT/rtl/memory/kv_cache.sv
 
 // Post-processing
 $PROJECT_ROOT/rtl/postproc/lod.sv

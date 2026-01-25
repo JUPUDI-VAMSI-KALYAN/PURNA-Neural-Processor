@@ -69,7 +69,7 @@ module compute_tile
     localparam int ACT_ADDR_W = $clog2(ACT_BUF_DEPTH);
 
     // Pipeline latency for array (match unit test)
-    localparam int ARRAY_PIPELINE_LATENCY = 2 * ARRAY_SIZE + 1;
+    localparam int ARRAY_PIPELINE_LATENCY = 2 * ARRAY_SIZE - 1;
 
     // Number of cycles to load weights (systolic distribution)
     localparam int WEIGHT_LOAD_CYCLES = 2 * ARRAY_SIZE - 1;
@@ -452,8 +452,22 @@ module compute_tile
     // Busy when not idle
     assign busy = (state != IDLE);
 
-    // Done pulse
-    assign done = (state == DONE_STATE);
+    // Done flag - sticky until next start
+    logic done_sticky;
+    
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            done_sticky <= 1'b0;
+        end else begin
+            if (start) begin
+                done_sticky <= 1'b0;  // Clear on new start
+            end else if (state == DONE_STATE) begin
+                done_sticky <= 1'b1;  // Set when done
+            end
+        end
+    end
+    
+    assign done = done_sticky;
 
     //=========================================================================
     // Partial Sum Output (streaming result output)
