@@ -181,17 +181,7 @@ PURNA-Neural-Processor/
 - ⚠️ INT4 support logic exists but is not fully enabled in the Top Level.
 - ⚠️ Performance testing not yet completed
 
-### 📋 Validation Status
 
-See [doc/validation_results.md](doc/validation_results.md) for detailed test results.
-
-| Test | Status | Notes |
-|------|--------|-------|
-| tb_systolic_array | ✅ PASS | Identity and sequential matmul |
-| tb_softmax_unit | ✅ PASS | Uniform and varied input distributions |
-| tb_rmsnorm | ✅ PASS | Constant and random vectors |
-| tb_sequencer_integration | ✅ PASS | Pipelined Load/Execute/Store verification |
-| tb_soc_contention | ✅ PASS | Stress Test: CPU Noise + NPU Traffic |
 
 ---
 
