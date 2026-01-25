@@ -8,7 +8,7 @@
 
 ## About PURNA
 
-**PURNA** (पूर्ण) means "Complete" or "Whole" in Sanskrit, representing India's vision for indigenous AI infrastructure under **Atmanirbhar Bharat** (Self-Reliant India). The PURNA Neural Processor is a specialized hardware accelerator designed for efficient Large Language Model (LLM) inference, supporting INT8 and INT4 quantization with advanced architectural features.
+**PURNA** (पूर्ण) means "Complete" or "Whole" in Sanskrit, representing India's vision for indigenous AI infrastructure under **Atmanirbhar Bharat** (Self-Reliant India). The PURNA Neural Processor is a specialized **Edge AI hardware accelerator** designed for efficient Large Language Model (LLM) inference on low-power devices.
 
 ### Key Highlights
 
@@ -16,7 +16,7 @@
 - **4 × 64×64 systolic arrays** with weight-stationary dataflow
 - **Multi-tile architecture** with Network-on-Chip (NoC) interconnect
 - **Specialized compute units** for attention operations (Softmax, RMSNorm)
-- **Optimized for LLM inference** with support for modern transformer architectures
+- **Optimized for Edge LLM inference** with low latency and high efficiency
 
 ---
 
