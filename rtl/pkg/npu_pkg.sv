@@ -149,6 +149,42 @@ package npu_pkg;
     } tile_config_t;
 
     //=========================================================================
+    // Layer Descriptor (for Layer Sequencer)
+    //=========================================================================
+    typedef struct packed {
+        // ID and Dependencies
+        logic [7:0]                 layer_id;                   // Unique ID for this layer
+        logic [7:0]                 dependency_id;              // Layer ID to wait for (none=0xFF)
+        
+        // Operation
+        op_type_t                   op_type;                    // Main operation type
+        precision_mode_t            precision;                  // Precision
+        
+        // Dimensions
+        logic [15:0]                m_dim;                      // Batch * Seq Len
+        logic [15:0]                n_dim;                      // Output channels
+        logic [15:0]                k_dim;                      // Input channels
+        
+        // Memory Addresses (Global DRAM)
+        logic [AXI_ADDR_WIDTH-1:0]  weight_base_addr;           // Weights in DRAM
+        logic [AXI_ADDR_WIDTH-1:0]  act_base_addr;              // Input activations in DRAM
+        logic [AXI_ADDR_WIDTH-1:0]  output_base_addr;           // Output activations in DRAM
+        
+        // On-Chip Memory Management (SRAM)
+        logic [SRAM_CTRL_ADDR_W-1:0] sram_weight_base;          // Weight buffer base
+        logic [SRAM_CTRL_ADDR_W-1:0] sram_act_base;             // Input buffer base
+        logic [SRAM_CTRL_ADDR_W-1:0] sram_output_base;          // Output buffer base
+        
+        // Post-Processing
+        logic                       apply_relu;                 // Fuse ReLU
+        logic                       apply_gelu;                 // Fuse GELU
+        logic                       accumulate_output;          // Add to existing output
+        
+        // Control
+        logic                       last_layer;                 // End of sequence
+    } layer_desc_t;
+
+    //=========================================================================
     // Helper Functions
     //=========================================================================
 

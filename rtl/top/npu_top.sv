@@ -145,6 +145,29 @@ module npu_top
     logic [7:0]                dma_done_tag;
     logic                      dma_error;
 
+    // Sequencer signals
+    logic                      seq_busy;
+    logic                      seq_done;
+    logic                      seq_start;
+    layer_desc_t               seq_layer_desc;
+    logic                      seq_layer_valid;
+    
+    logic [NUM_TILES-1:0]      seq_tile_start;
+    tile_config_t              seq_tile_config;
+    logic [19:0]               seq_tile_base_addr;
+    
+    logic                      seq_dma_start;
+    logic                      seq_dma_direction;
+    logic [31:0]               seq_dma_dram_addr; // AXI width
+    logic [19:0]               seq_dma_sram_addr;
+    logic [23:0]               seq_dma_length;
+    
+    // Muxed control signals
+    logic                      mux_dma_start;
+    logic                      mux_dma_direction;
+    logic [19:0]               mux_dma_length;
+
+
     // SRAM controller signals
     logic [19:0]               sram_t0_addr;
     logic                      sram_t0_req;
@@ -234,13 +257,21 @@ module npu_top
             dma_cmd_pending <= 1'b0;
             dma_desc <= '0;
         end else begin
-            if (dma_start && !dma_cmd_pending) begin
+            if (mux_dma_start && !dma_cmd_pending) begin
                 dma_cmd_pending <= 1'b1;
                 dma_desc_valid <= 1'b1;
-                dma_desc.dram_addr <= (dma_direction) ? cfg_dma_dst_addr : cfg_dma_src_addr;
-                dma_desc.sram_addr <= (dma_direction) ? cfg_dma_src_addr[15:0] : cfg_dma_dst_addr[15:0];
-                dma_desc.length <= {4'b0, dma_length};
-                dma_desc.direction <= dma_direction;
+                // Support both legacy (manual) and sequencer paths
+                if (seq_busy) begin
+                    dma_desc.dram_addr <= seq_dma_dram_addr;
+                    dma_desc.sram_addr <= seq_dma_sram_addr;
+                    dma_desc.length <= {4'b0, seq_dma_length};
+                    dma_desc.direction <= seq_dma_direction;
+                end else begin
+                    dma_desc.dram_addr <= (dma_direction) ? cfg_dma_dst_addr : cfg_dma_src_addr;
+                    dma_desc.sram_addr <= (dma_direction) ? cfg_dma_src_addr[15:0] : cfg_dma_dst_addr[15:0];
+                    dma_desc.length <= {4'b0, dma_length};
+                    dma_desc.direction <= dma_direction;
+                end
                 dma_desc.tag <= 8'h00;
             end else if (dma_desc_valid && dma_desc_ready) begin
                 dma_desc_valid <= 1'b0;
@@ -319,6 +350,34 @@ module npu_top
         .sync_ack       (sync_ack)
     );
 
+    // Instantiate Layer Sequencer
+    layer_sequencer u_sequencer (
+        .clk                (clk),
+        .rst_n              (rst_n),
+        .start_sequence     (seq_start),    // TODO: Map to a command or register
+        .layer_desc_in      (seq_layer_desc), // TODO: Map to register interface
+        .layer_desc_valid   (seq_layer_valid),
+        .sequencer_busy     (seq_busy),
+        .sequencer_done     (seq_done),
+        
+        .tile_start         (seq_tile_start),
+        .tile_config        (seq_tile_config),
+        .tile_base_addr     (seq_tile_base_addr),
+        .tile_done          (tile_done),
+        
+        .dma_start          (seq_dma_start),
+        .dma_direction      (seq_dma_direction),
+        .dma_dram_addr      (seq_dma_dram_addr),
+        .dma_sram_addr      (seq_dma_sram_addr),
+        .dma_length         (seq_dma_length),
+        .dma_done           (dma_done),
+        .dma_busy           (dma_busy)
+    );
+
+    // Mux Logic
+    assign mux_dma_start = seq_busy ? seq_dma_start : dma_start;
+
+
     //=========================================================================
     // Compute Tiles (Real Implementation)
     //=========================================================================
@@ -334,15 +393,15 @@ module npu_top
                 // Control
                 .clk                (clk),
                 .rst_n              (rst_n),
-                .op_mode            (tile_op_mode),
-                .op_start           (tile_start[t]),
+                .op_mode            (seq_busy ? seq_tile_config.operation : tile_op_mode),
+                .op_start           (seq_busy ? seq_tile_start[t] : tile_start[t]),
                 .op_done            (tile_done[t]),
                 .op_busy            (tile_active[t]),
 
                 // Configuration (broadcast to all tiles)
-                .cfg_seq_len        (cfg_seq_len),
-                .cfg_head_dim       (cfg_head_dim),
-                .cfg_activation     (tile_activation),
+                .cfg_seq_len        (seq_busy ? seq_tile_config.m_dim : cfg_seq_len), // Reuse M dim for seq_len
+                .cfg_head_dim       (seq_busy ? seq_tile_config.k_dim : cfg_head_dim), // Reuse K dim for head_dim
+                .cfg_activation     (tile_activation), // Pending: Sequencer support for act type
                 .cfg_accumulate     (tile_accumulate),
 
                 // Weight input streaming
@@ -557,11 +616,12 @@ module npu_top
             end
             
             // Reset counters when tiles start new operations
-            if (tile_start[0]) begin
-                tile0_addr_counter <= 20'h00000;
+            // CRITICAL FIX: Load dynamic base address from sequencer if active
+            if (tile_start[0] || (seq_busy && seq_tile_start[0])) begin
+                tile0_addr_counter <= seq_busy ? seq_tile_base_addr : 20'h00000;
             end
-            if (tile_start[1]) begin
-                tile1_addr_counter <= 20'h08000;
+            if (tile_start[1] || (seq_busy && seq_tile_start[1])) begin
+                tile1_addr_counter <= seq_busy ? (seq_tile_base_addr + 20'h08000) : 20'h08000;
             end
         end
     end
