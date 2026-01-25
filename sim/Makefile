@@ -524,6 +524,19 @@ sim_multi_tile:
 		$(TB_DIR)/integration/tb_multi_tile.sv \
 		-o $(BUILD_DIR)/Vtb_multi_tile
 	$(BUILD_DIR)/Vtb_multi_tile
+	
+.PHONY: sim_soc_contention
+sim_soc_contention:
+	@echo "Simulating SoC contention (Bus Stress Test)..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_soc_contention \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(COMPUTE_FILES) $(POSTPROC_FILES) $(COMMON_FILES) \
+		$(RTL_DIR)/soc/axi_arbiter_2to1.sv $(RTL_DIR)/soc/traffic_gen_cpu.sv $(RTL_DIR)/soc/soc_top.sv \
+		$(CONTROL_FILES) $(MEMORY_FILES) $(INTERCONNECT_FILES) \
+		$(RTL_DIR)/top/npu_tile.sv $(RTL_DIR)/top/npu_top.sv \
+		$(TB_DIR)/system/tb_soc_contention.sv \
+		-o $(BUILD_DIR)/Vtb_soc_contention
+	$(BUILD_DIR)/Vtb_soc_contention
 
 #------------------------------------------------------------------------------
 # Utility targets
@@ -573,6 +586,7 @@ help:
 	@echo "  make sim_npu_tile - Simulate NPU tile integration"
 	@echo "  make sim_single_tile_e2e - Single tile end-to-end validation"
 	@echo "  make sim_multi_tile - Multi-tile coordination test"
+	@echo "  make sim_soc_contention - Full system contention stress test"
 	@echo "  make clean       - Clean build artifacts"
 	@echo "  make view        - Open waveform viewer"
 	@echo "  make filelist    - List all RTL files"

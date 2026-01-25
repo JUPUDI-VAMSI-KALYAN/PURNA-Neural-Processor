@@ -135,11 +135,12 @@ module axi_arbiter_2to1 #(
     // We simply mux. The "busy" concept is implied by the handshake.
     
     // Mux AW Channel
-    assign m_awid    = grant_aw_s0 ? {1'b0, s0_awid} : {1'b1, s1_awid};
-    assign m_awaddr  = grant_aw_s0 ? s0_awaddr : s1_awaddr;
-    assign m_awlen   = grant_aw_s0 ? s0_awlen : s1_awlen;
-    assign m_awsize  = grant_aw_s0 ? s0_awsize : s1_awsize;
-    assign m_awburst = grant_aw_s0 ? s0_awburst : s1_awburst;
+    // Driven by always_comb below
+    // assign m_awid    = grant_aw_s0 ? {1'b0, s0_awid} : {1'b1, s1_awid};
+    // assign m_awaddr  = grant_aw_s0 ? s0_awaddr : s1_awaddr;
+    // assign m_awlen   = grant_aw_s0 ? s0_awlen : s1_awlen;
+    // assign m_awsize  = grant_aw_s0 ? s0_awsize : s1_awsize;
+    // assign m_awburst = grant_aw_s0 ? s0_awburst : s1_awburst;
     
     // Valid Mux
     // We need to lock the selection until transaction completes??
