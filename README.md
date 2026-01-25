@@ -173,29 +173,12 @@ PURNA-Neural-Processor/
 - [x] Comprehensive unit tests (compute, memory, postproc)
 - [x] System-level verification (Bus Contention, End-to-End)
 
-### 🔧 Recent Critical Fixes (Commit c811f0d)
 
-**1. Systolic Array Weight Loading Timing**
-- **Issue**: Only rows 0-7 received weights, rows 8-63 were zeros
-- **Root Cause**: Weight loading signals active for only 64 cycles instead of 127 cycles required for proper systolic distribution
-- **Fix**: Extended `array_weight_valid` duration to full `WEIGHT_LOAD_CYCLES` (2×64-1=127)
-- **Impact**: All 64 rows now load correctly
-
-**2. Output Row Streaming**
-- **Issue**: FSM only output 1 row for MATMUL operations before transitioning to DONE
-- **Fix**: Added `output_row_count` logic to stream all 64 result rows
-- **Impact**: Complete matrix results now available
-
-**3. Systolic Array Output Deskewing**
-- **Issue**: Column outputs arrive at different times due to pipeline delays
-- **Fix**: Added per-column delay registers (max delay for col 0, zero delay for col 63)
-- **Impact**: Time-aligned output rows
 
 ### 🚧 Known Limitations
 
-- ⚠️ Tiles 2-3 have stubbed weight/activation interfaces (SRAM has only 2 tile ports)
-- ⚠️ DMA prefetch addressing not fully validated
-- ⚠️ INT4 support planned but not implemented
+- ⚠️ High-performance integration tests currently focus on Tile 0/1.
+- ⚠️ INT4 support logic exists but is not fully enabled in the Top Level.
 - ⚠️ Performance testing not yet completed
 
 ### 📋 Validation Status
@@ -234,8 +217,8 @@ make sim_single_tile_e2e
 # Multi-tile coordination
 make sim_multi_tile
 
-# Full system
-make sim_npu_top
+# Full system stress test (Bus Contention)
+make sim_soc_contention
 ```
 
 ### Waveform Debugging
@@ -259,33 +242,7 @@ gtkwave waveform.vcd
 
 ---
 
-## Roadmap
 
-### v0 (Current) - Foundation
-- ✅ Core architecture implementation
-- ✅ Basic operations (MATMUL, Softmax, RMSNorm)
-- 🔄 End-to-end validation
-- 🔄 Multi-tile coordination
-
-### v1 (Q2 2026) - Optimization
-- [ ] INT4 quantization support
-- [ ] Enhanced DMA with stride addressing
-- [ ] Performance benchmarking (TOPS, latency, power)
-- [ ] Synthesis and timing closure
-
-### v2 (Q3 2026) - Advanced Features
-- [ ] Dynamic quantization
-- [ ] Sparsity support
-- [ ] Power management
-- [ ] AMBA CHI interconnect
-
-### v3 (Q4 2026) - Production Ready
-- [ ] Full system integration
-- [ ] FPGA prototyping
-- [ ] ASIC tape-out preparation
-- [ ] Comprehensive verification (UVM)
-
----
 
 ## Contributing
 
