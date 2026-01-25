@@ -190,8 +190,8 @@ See [doc/validation_results.md](doc/validation_results.md) for detailed test res
 | tb_systolic_array | ✅ PASS | Identity and sequential matmul |
 | tb_softmax_unit | ✅ PASS | Uniform and varied input distributions |
 | tb_rmsnorm | ✅ PASS | Constant and random vectors |
-| tb_single_tile_e2e | 🔄 IN PROGRESS | Testing after recent fixes |
-| tb_multi_tile | 🔄 IN PROGRESS | NoC routing validation |
+| tb_sequencer_integration | ✅ PASS | Pipelined Load/Execute/Store verification |
+| tb_soc_contention | ✅ PASS | Stress Test: CPU Noise + NPU Traffic |
 
 ---
 
@@ -300,7 +300,7 @@ If you use PURNA in your research, please cite:
 ## Contact
 
 - **Project Lead**: Jupudi Vamsi Kalyan
-- **Email**: your.email@example.com
+- **Email**: jupudivamsikalyan@gmail.com
 - **GitHub Issues**: [Report bugs or request features](https://github.com/JUPUDI-VAMSI-KALYAN/PURNA-Neural-Processor/issues)
 
 ---
