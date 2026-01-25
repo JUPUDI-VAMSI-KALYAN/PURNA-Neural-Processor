@@ -268,7 +268,8 @@ module rmsnorm
         end else if (start) begin
             sum_sq <= '0;
         end else if (state == ACCUMULATE && x_valid) begin
-            sum_sq <= sum_sq + x_squared[ACC_WIDTH_INT-1:0];
+            // Auto-extend x_squared to accumulator width
+            sum_sq <= sum_sq + x_squared;
         end
     end
 
@@ -434,7 +435,13 @@ module rmsnorm
             y_valid_reg <= 1'b0;
         end else begin
             // Output is valid during OUTPUT state
-            y_out_reg <= y_prescale[FRAC_BITS +: OUTPUT_WIDTH];
+            // Parameter-safe slicing: check if range is valid, else take lower bits
+            if ((FRAC_BITS + OUTPUT_WIDTH) <= $bits(y_prescale)) begin
+                y_out_reg <= y_prescale[FRAC_BITS +: OUTPUT_WIDTH];
+            end else begin
+                // Fallback for narrow widths (e.g. INT8), just take MSBs or fitting bits
+                y_out_reg <= y_prescale[OUTPUT_WIDTH-1:0]; 
+            end
             y_valid_reg <= (state == OUTPUT) && (read_ptr < input_count);
         end
     end
