@@ -50,13 +50,28 @@ make sim_soc_contention
 
 **Note**: Xilinx Vivado *does not* run natively on macOS. You must use a Virtual Machine or Docker Container with Rosetta 2 emulation.
 
-### Option A: Docker (Recommended)
-Use the community container which wraps Vivado for Apple Silicon.
-1.  Install **Docker Desktop for Mac**.
-2.  Enable "Use Rosetta for x86/amd64 emulation" in Docker settings.
-3.  Run the container:
+### Option A: Docker (Community Project)
+The project `ichi4096/vivado-on-silicon-mac` is a set of scripts to **build** a Docker image, not a pre-built image you can pull.
+
+1.  **Clone the Repo**:
     ```bash
-    docker run -it --platform linux/amd64 ichi4096/vivado-on-silicon-mac
+    git clone https://github.com/ichi4096/vivado-on-silicon-mac.git
+    cd vivado-on-silicon-mac
+    ```
+2.  **Download Vivado**:
+    Download the **Vivado Linux Self-Extracting Web Installer** from AMD/Xilinx and place it in the folder.
+3.  **Build**:
+    Run the build script (e.g., `./build.sh` or as per their README). This takes time (~1 hour).
+4.  **Run**:
+    Once built, start the container:
+    ```bash
+    # Mount your repo to /workspace
+    docker run -it -v /Users/jupudivamsikalyan/npu_v0_workspace/projects/npu_v0:/workspace -w /workspace <image_name_you_built>
+    ```
+5.  **Synthesize**:
+    Inside the container:
+    ```bash
+    vivado -mode batch -source scripts/synth.tcl
     ```
 
 ### Option B: Parallels Desktop
