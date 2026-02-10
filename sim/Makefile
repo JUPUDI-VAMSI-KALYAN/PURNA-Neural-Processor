@@ -251,6 +251,16 @@ sim_stream_to_vec:
 		-o $(BUILD_DIR)/Vtb_stream_to_vec
 	$(BUILD_DIR)/Vtb_stream_to_vec
 
+.PHONY: sim_sram_dp
+sim_sram_dp:
+	@echo "Simulating dual-port SRAM..."
+	$(VERILATOR) --binary $(VERILATOR_FLAGS) --top-module tb_sram_dp \
+		$(PKG_FILES) $(TB_COMMON_FILES) \
+		$(RTL_DIR)/memory/sram_dp.sv \
+		$(TB_DIR)/unit/tb_sram_dp.sv \
+		-o $(BUILD_DIR)/Vtb_sram_dp
+	$(BUILD_DIR)/Vtb_sram_dp
+
 .PHONY: sim_sram_controller
 sim_sram_controller:
 	@echo "Simulating SRAM controller..."
